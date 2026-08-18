@@ -6,6 +6,9 @@ struct AssetsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header
+                if let error = app.lastError {
+                    errorBanner(error)
+                }
                 ForEach(app.devices) { d in
                     AssetCard(device: d, telemetry: app.telemetry[d.deviceId])
                 }
@@ -34,6 +37,18 @@ struct AssetsView: View {
                 .font(.subheadline).foregroundStyle(Palette.textDim)
         }
     }
+
+    private func errorBanner(_ error: String) -> some View {
+        GlassCard {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Palette.critical)
+                Text(error).font(.footnote).foregroundStyle(Palette.critical)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+        }
+    }
 }
 
 struct AssetCard: View {
@@ -43,6 +58,7 @@ struct AssetCard: View {
     private var iconName: String {
         switch device.icon {
         case "router": return "wifi.router"
+        case "switch": return "square.split.bttm.left.filled"
         default:       return "network"
         }
     }

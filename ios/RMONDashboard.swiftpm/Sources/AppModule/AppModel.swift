@@ -54,6 +54,12 @@ final class AppModel: ObservableObject {
                 self.activeCritical = newCrit
             }
         } catch {
+            // Clear stale data so a Live-mode failure is visible instead of
+            // silently showing the previous (e.g. Mock) snapshot.
+            self.devices = []
+            self.telemetry = [:]
+            self.history = [:]
+            self.alerts = []
             self.lastError = "\(error.localizedDescription) — is the backend running? Falling back to Mock recommended."
         }
     }
