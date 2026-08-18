@@ -1,11 +1,14 @@
 import sqlite3
+import threading
 from pathlib import Path
+from typing import Optional
 
 
 class Database:
     def __init__(self, path: str | Path):
         self.conn = sqlite3.connect(str(path), check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
+        self._write_lock = threading.Lock()
 
     def init_schema(self) -> None:
         self.conn.executescript(
@@ -35,32 +38,35 @@ class Database:
 
     def upsert_alert(self, *, device_id, condition_key, fault_title,
                      fault_description, severity_level, now) -> str:
-        cur = self.conn.execute(
-            "SELECT alert_id FROM alerts WHERE condition_key=? AND status='OPEN'",
-            (condition_key,))
-        row = cur.fetchone()
-        if row:
-            self.conn.execute("UPDATE alerts SET updated_at=? WHERE alert_id=?",
-                              (now, row["alert_id"]))
+        with self._write_lock:
+            cur = self.conn.execute(
+                "SELECT alert_id FROM alerts WHERE condition_key=? AND status='OPEN'",
+                (condition_key,))
+            row = cur.fetchone()
+            if row:
+                self.conn.execute("UPDATE alerts SET updated_at=? WHERE alert_id=?",
+                                  (now, row["alert_id"]))
+                self.conn.commit()
+                return row["alert_id"]
+            alert_id = "ALT-" + condition_key[:24].replace(":", "-") + "-" + now.replace(":", "")[-6:]
+            self.conn.execute(
+                """INSERT INTO alerts(alert_id,device_id,fault_title,fault_description,
+                   severity_level,condition_key,created_at,updated_at)
+                   VALUES(?,?,?,?,?,?,?,?)""",
+                (alert_id, device_id, fault_title, fault_description,
+                 severity_level, condition_key, now, now))
             self.conn.commit()
-            return row["alert_id"]
-        alert_id = "ALT-" + condition_key[:24].replace(":", "-") + "-" + now.replace(":", "")[-6:]
-        self.conn.execute(
-            """INSERT INTO alerts(alert_id,device_id,fault_title,fault_description,
-               severity_level,condition_key,created_at,updated_at)
-               VALUES(?,?,?,?,?,?,?,?)""",
-            (alert_id, device_id, fault_title, fault_description,
-             severity_level, condition_key, now, now))
-        self.conn.commit()
-        return alert_id
+            return alert_id
 
-    def acknowledge(self, alert_id: str, by: str) -> dict:
-        self.conn.execute(
-            "UPDATE alerts SET acknowledgment_status=? WHERE alert_id=?",
-            (f"Acknowledged by {by}", alert_id))
-        self.conn.commit()
-        return dict(self.conn.execute(
-            "SELECT * FROM alerts WHERE alert_id=?", (alert_id,)).fetchone())
+    def acknowledge(self, alert_id: str, by: str) -> Optional[dict]:
+        with self._write_lock:
+            self.conn.execute(
+                "UPDATE alerts SET acknowledgment_status=? WHERE alert_id=?",
+                (f"Acknowledged by {by}", alert_id))
+            self.conn.commit()
+            row = self.conn.execute(
+                "SELECT * FROM alerts WHERE alert_id=?", (alert_id,)).fetchone()
+            return dict(row) if row is not None else None
 
     def list_alerts(self, hours: int, now: str) -> list[dict]:
         rows = self.conn.execute(
