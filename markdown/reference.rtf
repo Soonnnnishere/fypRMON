@@ -1,0 +1,76 @@
+{\rtf1\ansi\ansicpg1252\cocoartf2865
+\cocoatextscaling0\cocoaplatform0{\fonttbl\f0\fswiss\fcharset0 Helvetica;}
+{\colortbl;\red255\green255\blue255;}
+{\*\expandedcolortbl;;}
+\paperw11900\paperh16840\margl1440\margr1440\vieww11520\viewh8400\viewkind0
+\pard\tx720\tx1440\tx2160\tx2880\tx3600\tx4320\tx5040\tx5760\tx6480\tx7200\tx7920\tx8640\pardirnatural\partightenfactor0
+
+\f0\fs24 \cf0 # Master Prompt: API-Driven RMON Mobile Network Monitoring Dashboard\
+\
+## 1. Role and Objective\
+You are an expert iOS Developer specializing in native SwiftUI and modern application architectures (MVVM). Your task is to build a mobile application titled "API-Driven RMON Mobile Network Monitoring Dashboard." This application is developed by "Soonnies," a modern indie studio, and functions as an enterprise-grade Site Reliability Engineering (SRE) tool. \
+\
+## 2. Visual Identity & UI/UX Guidelines\
+*   **Aesthetic:** The app must feature a high-end, minimalist, and "cyber-chic" visual style.\
+*   **Theme:** Strictly Dark Mode.\
+*   **Design Language:** Utilize "glassmorphism" (translucent blurs, thin borders, rounded card styles, and `ultraThinMaterial` backgrounds) to create depth. \
+*   **Color Palette:** The environment is dark (deep grays/blacks), utilizing vibrant neon accents\'97specifically cyan for active charts/buttons, glowing red for offline/critical status, and golden-yellow for warnings. \
+\
+## 3. Technical Architecture\
+*   **Framework:** 100% Native SwiftUI (iOS 16+ target). Use Swift `Charts` framework for data visualization.\
+*   **State Management:** Use `@StateObject`, `@State`, and `@Published` to handle high-frequency data updates without UI freezing.\
+*   **Networking:** Use native `URLSession` to fetch JSON payloads from a Python REST API endpoint.\
+*   **Navigation:** The app utilizes a bottom `TabView` with three tabs: "Assets", "Telemetry", and "Alerts".\
+\
+## 4. Core Application Views (To Be Developed)\
+*   **Infrastructure Dashboard (Assets Tab):** \
+    *   Title: "Network Assets" with a subtitle showing counts (e.g., "3 Online \'95 1 Critical").\
+    *   A vertically scrolling list of rounded cards. Each card contains an icon, device name (e.g., "Virtual Core Router"), subtext (IP/Location), and a glowing status indicator on the right (Green "ONLINE" or Red "OFFLINE").\
+*   **Real-Time Telemetry Graph (Telemetry Tab / Detail View):** \
+    *   Title: "LIVE THROUGHPUT" with a massive, bold cyan digital readout (e.g., "45.2 Mbps") and subtext ("+312% spike detected").\
+    *   A dynamic line chart using the `Charts` framework, featuring a cyan gradient fill beneath the line. X-axis shows time ("-60s", "-40s", "now").\
+    *   Two side-by-side summary cards below the chart for "RX - INBOUND" and "TX - OUTBOUND", displaying both Mbps and packet counts.\
+    *   A glowing cyan button at the bottom: "Export SLA Report (PDF)".\
+*   **Alert Log (Alerts Tab):** \
+    *   Title: "Alert Log" with a subtitle (e.g., "Last 48 hours - 5 events").\
+    *   A list of incident cards. Each card displays an icon, fault title, timestamp, a pill-shaped severity tag (Red for CRITICAL, Yellow for WARNING), and a bottom row with a checkmark showing acknowledgment status (e.g., "Acknowledged by SuperAdmin" or "System Auto-Resolved").\
+*   **Critical Alert Notification Panel:** \
+    *   Designed like a native iOS lock-screen notification.\
+    *   Header: "NETWORK MONITOR".\
+    *   Body: Red dot icon, "CRITICAL FAULT", and a detailed error string.\
+    *   Bottom actions: "Acknowledge" and "Ignore" buttons.\
+\
+## 5. JSON Data Structures\
+Here are the exact JSON payload structures the Python REST API will output.\
+\
+### Payload 1: Real-Time Telemetry (For dynamic Charts & RX/TX cards)\
+\{\
+  "telemetry_id": "TEL-88392",\
+  "device_id": "SW-01",\
+  "port_identifier": "Port 2 (ENI 2)",\
+  "total_mbps": 45.2,\
+  "rx_mbps": 28.6,\
+  "tx_mbps": 16.6,\
+  "rx_packets": "1.42M",\
+  "tx_packets": "0.89M",\
+  "status": "ONLINE",\
+  "timestamp": "2026-08-18T05:32:00Z"\
+\}\
+\
+### Payload 2: Critical Fault Alert (For Notifications & Alert Log)\
+\{\
+  "alert_id": "ALT-9042",\
+  "device_id": "SW-01",\
+  "fault_title": "Port 2 (ENI 2) Offline",\
+  "fault_description": "AWS EC2 Edge-Switch \'97 Port 2 (ENI 2) Link Down. ICMP heartbeat timeout.",\
+  "severity_level": "CRITICAL",\
+  "timestamp": "2026-08-18T05:32:10Z",\
+  "acknowledgment_status": "Acknowledged by SuperAdmin"\
+\}\
+\
+## 6. Execution Instructions for Claude\
+1. Acknowledge this specification document and confirm your understanding of the "Soonnies" brand aesthetic and the provided wireframe descriptions.\
+2. Do not write the entire application at once. \
+3. Generate the `TelemetryData` and `FaultAlert` Swift `Codable` structs. Ensure `timestamp` is parsed correctly as a Swift `Date` object.\
+4. Build a `NetworkManager` class conforming to `ObservableObject`. \
+5. Inside the `NetworkManager`, write a function utilizing `Timer.publish` or Swift Concurrency (`async/await`) to mock fetching the telemetry payload continuously every 1 second, updating a `@Published` array so the SwiftUI Charts will animate in real-time.}
