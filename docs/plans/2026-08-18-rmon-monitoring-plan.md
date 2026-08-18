@@ -39,9 +39,11 @@ testpaths = tests
 pythonpath = .
 ```
 
-**Step 3:** Create venv & install:
+**Step 3:** Create venv & install with `uv` (this machine's Homebrew Python 3.12 has a broken `ensurepip`/pip — `uv` sidesteps it):
 ```bash
-cd backend && python3 -m venv .venv && ./.venv/bin/pip install -q -r requirements.txt
+cd backend
+/opt/homebrew/bin/uv venv .venv --python /opt/homebrew/bin/python3.12
+/opt/homebrew/bin/uv pip install --python .venv/bin/python -r requirements.txt
 ```
 Expected: installs without error.
 
