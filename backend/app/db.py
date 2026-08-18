@@ -32,3 +32,37 @@ class Database:
             """
         )
         self.conn.commit()
+
+    def upsert_alert(self, *, device_id, condition_key, fault_title,
+                     fault_description, severity_level, now) -> str:
+        cur = self.conn.execute(
+            "SELECT alert_id FROM alerts WHERE condition_key=? AND status='OPEN'",
+            (condition_key,))
+        row = cur.fetchone()
+        if row:
+            self.conn.execute("UPDATE alerts SET updated_at=? WHERE alert_id=?",
+                              (now, row["alert_id"]))
+            self.conn.commit()
+            return row["alert_id"]
+        alert_id = "ALT-" + condition_key[:24].replace(":", "-") + "-" + now.replace(":", "")[-6:]
+        self.conn.execute(
+            """INSERT INTO alerts(alert_id,device_id,fault_title,fault_description,
+               severity_level,condition_key,created_at,updated_at)
+               VALUES(?,?,?,?,?,?,?,?)""",
+            (alert_id, device_id, fault_title, fault_description,
+             severity_level, condition_key, now, now))
+        self.conn.commit()
+        return alert_id
+
+    def acknowledge(self, alert_id: str, by: str) -> dict:
+        self.conn.execute(
+            "UPDATE alerts SET acknowledgment_status=? WHERE alert_id=?",
+            (f"Acknowledged by {by}", alert_id))
+        self.conn.commit()
+        return dict(self.conn.execute(
+            "SELECT * FROM alerts WHERE alert_id=?", (alert_id,)).fetchone())
+
+    def list_alerts(self, hours: int, now: str) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT * FROM alerts ORDER BY updated_at DESC").fetchall()
+        return [dict(r) for r in rows]  # hours-window filtering added later with real timestamps
