@@ -8,7 +8,7 @@ class Database:
     def __init__(self, path: str | Path):
         self.conn = sqlite3.connect(str(path), check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
-        self._write_lock = threading.Lock()
+        self._lock = threading.Lock()
 
     def init_schema(self) -> None:
         self.conn.executescript(
@@ -38,7 +38,7 @@ class Database:
 
     def upsert_alert(self, *, device_id, condition_key, fault_title,
                      fault_description, severity_level, now) -> str:
-        with self._write_lock:
+        with self._lock:
             cur = self.conn.execute(
                 "SELECT alert_id FROM alerts WHERE condition_key=? AND status='OPEN'",
                 (condition_key,))
@@ -59,7 +59,7 @@ class Database:
             return alert_id
 
     def acknowledge(self, alert_id: str, by: str) -> Optional[dict]:
-        with self._write_lock:
+        with self._lock:
             self.conn.execute(
                 "UPDATE alerts SET acknowledgment_status=? WHERE alert_id=?",
                 (f"Acknowledged by {by}", alert_id))
@@ -69,6 +69,7 @@ class Database:
             return dict(row) if row is not None else None
 
     def list_alerts(self, hours: int, now: str) -> list[dict]:
-        rows = self.conn.execute(
-            "SELECT * FROM alerts ORDER BY updated_at DESC").fetchall()
-        return [dict(r) for r in rows]  # hours-window filtering added later with real timestamps
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT * FROM alerts ORDER BY updated_at DESC").fetchall()
+            return [dict(r) for r in rows]  # hours-window filtering added later with real timestamps
