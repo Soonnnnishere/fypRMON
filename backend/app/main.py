@@ -1,4 +1,5 @@
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -34,13 +35,27 @@ def _poll_cycle(config, state, db):
         except Exception:
             pass  # one bad device must not kill the cycle
     # Phase-2 notification seam: push open CRITICAL alerts (no-op in Phase 1)
+    # NOTE(Phase 2): send_push is a stub today, so this is harmless, but once it
+    # actually pushes, this loop will re-notify every open CRITICAL alert on
+    # every tick. Phase 2 must track already-notified alerts (e.g. a
+    # notified_at column or an in-memory set) to avoid a notification storm.
     for row in db.list_alerts(hours=48, now=iso_utc(now)):
         if row["severity_level"] == "CRITICAL" and row["status"] == "OPEN":
             send_push(row)
 
 
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    yield
+    # Shut down the background scheduler (if one was started) so its thread
+    # doesn't leak on app shutdown / repeated app creation.
+    sched = getattr(app.state, "scheduler", None)
+    if sched is not None:
+        sched.shutdown(wait=False)
+
+
 def create_app(*, start_poller=True, db_path="rmon.db", config_path=None) -> FastAPI:
-    app = FastAPI()
+    app = FastAPI(lifespan=_lifespan)
 
     app.add_middleware(
         CORSMiddleware,
