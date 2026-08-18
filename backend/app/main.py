@@ -45,7 +45,6 @@ def create_app(*, start_poller=True, db_path="rmon.db", config_path=None) -> Fas
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
-        allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
