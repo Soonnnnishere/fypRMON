@@ -1,15 +1,23 @@
 import SwiftUI
 
-extension URL: @retroactive Identifiable { public var id: String { absoluteString } }
+// Wrapper so we can drive `.sheet(item:)` without a retroactive
+// `URL: Identifiable` conformance (avoids the Swift 6 `@retroactive`
+// attribute in case Swift Playgrounds ships an older toolchain).
+struct IdentifiableURL: Identifiable {
+    let id = UUID()
+    let url: URL
+}
 
 struct ExportButton: View {
     let deviceId: String
     let tel: TelemetryData?
-    @State private var shareURL: URL?
+    @State private var shareItem: IdentifiableURL?
 
     var body: some View {
         Button {
-            shareURL = makeSLAReport()
+            if let url = makeSLAReport() {
+                shareItem = IdentifiableURL(url: url)
+            }
         } label: {
             Text("Export SLA Report (PDF)")
                 .font(.headline).foregroundStyle(.black)
@@ -18,7 +26,7 @@ struct ExportButton: View {
                 .shadow(color: Palette.cyan.opacity(0.6), radius: 12)
         }
         #if canImport(UIKit)
-        .sheet(item: $shareURL) { url in ShareSheet(items: [url]) }
+        .sheet(item: $shareItem) { item in ShareSheet(items: [item.url]) }
         #endif
     }
 

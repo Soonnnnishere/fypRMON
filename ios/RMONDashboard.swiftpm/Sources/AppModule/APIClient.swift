@@ -2,6 +2,9 @@ import Foundation
 
 enum APIConfig {
     // Running Swift Playgrounds on the same Mac as the backend.
+    // Live mode needs this backend reachable; plain-HTTP localhost may be
+    // blocked by App Transport Security in Swift Playgrounds, so Mock is the
+    // safe default.
     static let baseURL = URL(string: "http://localhost:8000")!
 }
 

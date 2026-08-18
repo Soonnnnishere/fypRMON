@@ -70,7 +70,8 @@ struct TelemetryView: View {
         return [0, samples.count / 2, samples.count - 1]
     }
     private func xLabel(_ i: Int) -> String {
-        let secondsAgo = samples.count - 1 - i
+        guard !samples.isEmpty else { return "" }
+        let secondsAgo = max(0, samples.count - 1 - i)
         return secondsAgo == 0 ? "now" : "-\(secondsAgo)s"
     }
 
