@@ -10,7 +10,25 @@ of AWS EC2 Ubuntu hosts running `snmpd`.
 
 ## Status
 - ✅ **Backend (Phase 1)** — FastAPI API + real ICMP/SNMP poller + SQLite alert store. 39 tests.
-- ⬜ **iOS app (Phase 1)** — SwiftUI dashboard (not started; needs full Xcode installed).
+- ✅ **iOS app (Phase 1)** — SwiftUI dashboard as a **Swift Playgrounds App** (`ios/RMONDashboard.swiftpm`). Dark glassmorphic Assets/Telemetry/Alerts + critical panel, Swift Charts, Mock/Live data toggle.
+
+## iOS app (Swift Playgrounds)
+
+Built as a `.swiftpm` App Playground (no Xcode needed).
+
+### Open & run
+1. Open **Swift Playgrounds** on your Mac → File ▸ Open ▸ select `ios/RMONDashboard.swiftpm`.
+2. Press **Run**. It starts in **Mock** mode (built-in animated demo data), so it works standalone.
+3. To use real data: start the backend (below), then flip the **Mock/Live** toggle in the Assets tab header. Live hits `http://localhost:8000`.
+   - Note: plain-HTTP localhost may be blocked by App Transport Security in Playgrounds (no editable Info.plist). If Live shows an error banner, Mock still demos the full UI.
+
+### Verify without Xcode (macOS type-check + runtime checks harness)
+The app can't be built by Xcode here, so `ios/typecheck` symlinks the app sources into a plain SwiftPM package and compiles/tests them against the macOS SDK:
+```bash
+cd ios/typecheck
+swift build            # compiles all app sources (macOS SDK); iOS-only code is #if-guarded
+swift run RMONChecks   # runs model-decode + mock-data runtime assertions (XCTest is unavailable in CLT)
+```
 
 ## Backend
 
