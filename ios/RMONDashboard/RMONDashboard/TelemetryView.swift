@@ -8,11 +8,21 @@ struct TelemetryView: View {
     private var deviceId: String { selected ?? app.devices.first?.deviceId ?? "SW-01" }
     private var tel: TelemetryData? { app.telemetry[deviceId] }
     private var samples: [Double] { app.history[deviceId] ?? [] }
+    private var device: DeviceAsset? { app.devices.first { $0.deviceId == deviceId } }
+
+    private func iconName(_ icon: String) -> String {
+        switch icon {
+        case "router": return "wifi.router"
+        case "switch": return "square.split.bttm.left.filled"
+        default:       return "network"
+        }
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 picker
+                deviceHeader
                 readout
                 chart
                 rxtx
@@ -25,9 +35,41 @@ struct TelemetryView: View {
 
     private var picker: some View {
         Picker("Device", selection: Binding(get: { deviceId }, set: { selected = $0 })) {
-            ForEach(app.devices) { d in Text(d.deviceId).tag(d.deviceId) }
+            ForEach(app.devices) { d in
+                Label(d.deviceId, systemImage: iconName(d.icon)).tag(d.deviceId)
+            }
         }
         .pickerStyle(.segmented)
+    }
+
+    // Identifies the selected device unambiguously: type icon + full name + ID·IP + status.
+    private var deviceHeader: some View {
+        GlassCard {
+            HStack(spacing: 14) {
+                Image(systemName: iconName(device?.icon ?? "network"))
+                    .font(.system(size: 30))
+                    .foregroundStyle(Palette.cyan)
+                    .frame(width: 44)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(device?.name ?? deviceId)
+                        .font(.headline).foregroundStyle(.white)
+                    Text("\(deviceId) · \(device?.ip ?? "—")")
+                        .font(.caption).foregroundStyle(Palette.textDim)
+                }
+                Spacer()
+                statusPill
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var statusPill: some View {
+        let onl = tel?.isOnline ?? device?.isOnline ?? false
+        return Text(onl ? "ONLINE" : "OFFLINE")
+            .font(.caption2.bold())
+            .foregroundStyle(onl ? Palette.online : Palette.critical)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background((onl ? Palette.online : Palette.critical).opacity(0.15), in: Capsule())
     }
 
     private var readout: some View {
