@@ -18,9 +18,13 @@ _OIDS = {
     "oper_status": "1.3.6.1.2.1.2.2.1.8",
 }
 
-# One shared engine reused across all polls (was: a new SnmpEngine() per
-# OID per device per tick).
-_ENGINE = SnmpEngine()
+# NOTE: do NOT hoist this to a module-level shared engine. poll_interface
+# runs asyncio.run(_get(...)), which creates a brand-new event loop on every
+# call; a SnmpEngine instantiated once at import time binds its asyncio
+# transport/dispatcher to the first loop and then hangs on every subsequent
+# call (verified live: >120s hang, even on the first call in one run). A
+# fresh SnmpEngine() per call is required — the OID batching (one getCmd
+# call instead of five) is the actual efficiency win and is unaffected.
 
 
 def build_user_data(snmp):
@@ -38,7 +42,7 @@ async def _get(host, port, user_data, if_index):
         ObjectType(ObjectIdentity(f"{_OIDS[key]}.{if_index}")) for key in keys
     ]
     errI, errS, errIdx, binds = await getCmd(
-        _ENGINE, user_data,
+        SnmpEngine(), user_data,
         UdpTransportTarget((host, port)), ContextData(),
         *objtypes)
     if errI or errS:
