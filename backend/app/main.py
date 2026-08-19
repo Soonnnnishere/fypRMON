@@ -42,14 +42,14 @@ def _poll_cycle(config, state, db):
             tick(dev, state, db, now)
         except Exception:
             pass  # one bad device must not kill the cycle
-    # Phase-2 notification seam: push open CRITICAL alerts (no-op in Phase 1)
-    # NOTE(Phase 2): send_push is a stub today, so this is harmless, but once it
-    # actually pushes, this loop will re-notify every open CRITICAL alert on
-    # every tick. Phase 2 must track already-notified alerts (e.g. a
-    # notified_at column or an in-memory set) to avoid a notification storm.
-    for row in db.list_alerts(hours=48, now=iso_utc(now)):
-        if row["severity_level"] == "CRITICAL" and row["status"] == "OPEN":
-            send_push(row)
+    # Phase-2: push each NEW critical alert exactly once (deduped by alerts.notified)
+    tokens = db.list_device_tokens()
+    for row in db.unnotified_critical_alerts():
+        try:
+            send_push(row, tokens=tokens)
+        except Exception:
+            pass
+        db.mark_notified(row["alert_id"])
 
 
 @asynccontextmanager
