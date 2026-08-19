@@ -1,11 +1,16 @@
 # Phase 2 — Xcode capability + push testing checklist (user-driven)
 
 These steps happen in Xcode / the Apple Developer portal and can't be automated by the
-agent. Bundle id: `com.soonnies.RMONDashboard` (app at `ios/RMONDashboard/`).
+agent. Bundle id: `fyp.RMONDashboard` (app at `ios/RMONDashboard/`).
 
 ## 1. Signing
 - Target ▸ **Signing & Capabilities** ▸ select your **Team**.
-- Confirm the bundle identifier is `com.soonnies.RMONDashboard`.
+- Confirm the bundle identifier is `fyp.RMONDashboard`.
+- Note: renaming this to a more on-brand id later (e.g. something under `com.soonnies.…`) is
+  optional. If you do rename it, the exact same bundle id must then be used consistently in
+  three places: the Xcode target's bundle identifier, the App ID registered in the Apple
+  Developer portal, and the `APNS_TOPIC` env var below — a mismatch in any one of them
+  silently breaks push delivery.
 
 ## 2. Add the Push Notifications capability
 - **+ Capability ▸ Push Notifications**. This creates (or links) an
@@ -21,7 +26,7 @@ agent. Bundle id: `com.soonnies.RMONDashboard` (app at `ios/RMONDashboard/`).
 
 ## 3. Apple Developer portal
 - **Certificates, Identifiers & Profiles ▸ Identifiers** ▸ select the App ID for
-  `com.soonnies.RMONDashboard` ▸ ensure **Push Notifications** is enabled.
+  `fyp.RMONDashboard` ▸ ensure **Push Notifications** is enabled.
 - **Keys** ▸ create a new **APNs Auth Key** (`.p8`), enable the **Apple Push Notifications
   service (APNs)** capability on it, and download it — it downloads **once only**.
 - Note down:
@@ -36,7 +41,7 @@ running the backend, export:
 export APNS_KEY_PATH=backend/secrets/AuthKey_XXXXX.p8
 export APNS_KEY_ID=XXXXXXX
 export APNS_TEAM_ID=YYYYYYY
-export APNS_TOPIC=com.soonnies.RMONDashboard
+export APNS_TOPIC=fyp.RMONDashboard
 export APNS_ENV=sandbox   # or "production" for a physical device outside dev/TestFlight sandbox
 
 # Auth: REQUIRED for production. Falls back to an insecure dev default if unset.
@@ -55,7 +60,7 @@ This verifies the app's notification UI without needing a device or Apple's serv
    ```
 3. With the app running in the foreground/background, send it:
    ```bash
-   xcrun simctl push booted com.soonnies.RMONDashboard push.json
+   xcrun simctl push booted fyp.RMONDashboard push.json
    ```
 4. A notification banner ("CRITICAL FAULT — Port 2 (ENI 2) Offline") should appear.
 

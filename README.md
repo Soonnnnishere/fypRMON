@@ -115,7 +115,7 @@ a no-op and nothing crashes):
 | `APNS_KEY_PATH` | Path to the APNs `.p8` auth key |
 | `APNS_KEY_ID` | Key ID from the Apple Developer portal |
 | `APNS_TEAM_ID` | Apple Developer Team ID |
-| `APNS_TOPIC` | APNs topic — the app's bundle id, `com.soonnies.RMONDashboard` |
+| `APNS_TOPIC` | APNs topic — the app's bundle id, `fyp.RMONDashboard` |
 | `APNS_ENV` | `sandbox` (default) or `production` |
 
 The `.p8` key belongs in `backend/secrets/` (git-ignored — only `backend/secrets/.gitkeep`
@@ -125,7 +125,7 @@ Apple Developer portal steps:
 
 **Simulator push UI test** (no real APNs needed — verifies the app renders the alert):
 ```bash
-xcrun simctl push booted com.soonnies.RMONDashboard push.json
+xcrun simctl push booted fyp.RMONDashboard push.json
 ```
 where `push.json` (git-ignored) looks like:
 ```json
