@@ -74,6 +74,56 @@ def test_resolve_stale_alerts_mixed_active_and_stale(tmp_path):
     assert active_row["status"] == "OPEN"
 
 
+def test_resolve_stale_alerts_snmp_guard_leaves_snmp_derived_open(tmp_path):
+    d = _db(tmp_path)
+    iface_id = d.upsert_alert(device_id="SW-10", condition_key="SW-10:iface-down",
+        fault_title="Iface Down", fault_description="down",
+        severity_level="CRITICAL", now="2026-08-19T00:00:00Z")
+    congestion_id = d.upsert_alert(device_id="SW-10", condition_key="SW-10:congestion",
+        fault_title="Congestion", fault_description="busy",
+        severity_level="WARNING", now="2026-08-19T00:00:00Z")
+    spike_id = d.upsert_alert(device_id="SW-10", condition_key="SW-10:spike",
+        fault_title="Spike", fault_description="spike",
+        severity_level="WARNING", now="2026-08-19T00:00:00Z")
+    offline_id = d.upsert_alert(device_id="SW-10", condition_key="SW-10:offline",
+        fault_title="Offline", fault_description="down",
+        severity_level="CRITICAL", now="2026-08-19T00:00:00Z")
+    packet_loss_id = d.upsert_alert(device_id="SW-10", condition_key="SW-10:packet-loss",
+        fault_title="Loss", fault_description="loss",
+        severity_level="WARNING", now="2026-08-19T00:00:00Z")
+    # SNMP poll failed this cycle: nothing was observed, so no condition_key is "active";
+    # SNMP-derived alerts must be left OPEN, ICMP-derived alerts remain eligible.
+    count = d.resolve_stale_alerts("SW-10", [], now="2026-08-19T00:05:00Z",
+                                   resolve_snmp_conditions=False)
+    assert count == 2  # offline + packet-loss resolved; iface-down/congestion/spike untouched
+    rows = {r["alert_id"]: r["status"] for r in
+            d.conn.execute("SELECT alert_id, status FROM alerts WHERE device_id='SW-10'")}
+    assert rows[iface_id] == "OPEN"
+    assert rows[congestion_id] == "OPEN"
+    assert rows[spike_id] == "OPEN"
+    assert rows[offline_id] == "RESOLVED"
+    assert rows[packet_loss_id] == "RESOLVED"
+
+
+def test_resolve_stale_alerts_snmp_guard_still_honors_active_set(tmp_path):
+    d = _db(tmp_path)
+    stale_id = d.upsert_alert(device_id="SW-11", condition_key="SW-11:iface-down",
+        fault_title="Iface Down", fault_description="down",
+        severity_level="CRITICAL", now="2026-08-19T00:00:00Z")
+    active_id = d.upsert_alert(device_id="SW-11", condition_key="SW-11:packet-loss",
+        fault_title="Loss", fault_description="loss",
+        severity_level="WARNING", now="2026-08-19T00:00:00Z")
+    # SNMP guard only protects SNMP-derived rows from resolution; a still-active
+    # ICMP-derived condition_key must still be excluded from resolution too.
+    count = d.resolve_stale_alerts("SW-11", ["SW-11:packet-loss"], now="2026-08-19T00:05:00Z",
+                                   resolve_snmp_conditions=False)
+    assert count == 0
+    rows = {r["alert_id"]: r["status"] for r in
+            d.conn.execute("SELECT alert_id, status FROM alerts WHERE device_id='SW-11'")}
+    assert rows[stale_id] == "OPEN"     # SNMP-derived, protected by the guard anyway
+    assert rows[active_id] == "OPEN"    # still active
+
+
 def test_list_alerts_excludes_outside_window_and_resolved(tmp_path):
     d = _db(tmp_path)
     in_window = d.upsert_alert(device_id="SW-08", condition_key="SW-08:iface-down",

@@ -104,26 +104,44 @@ class Database:
                 " ORDER BY updated_at DESC", (cutoff,)).fetchall()
             return [dict(r) for r in rows]
 
-    def resolve_stale_alerts(self, device_id: str, active_condition_keys, now: str) -> int:
+    # condition_key suffixes that only alerting.evaluate_conditions can emit from SNMP
+    # data (ifOperStatus / octet counters). Must stay in sync with app.alerting.
+    _SNMP_DERIVED_SUFFIXES = (":iface-down", ":congestion", ":spike")
+
+    def resolve_stale_alerts(self, device_id: str, active_condition_keys, now: str,
+                             *, resolve_snmp_conditions: bool = True) -> int:
         """Close any OPEN alert for this device whose condition no longer fires.
 
         If `active_condition_keys` is empty, the device is fully healthy: resolve
         ALL of its OPEN alerts (avoid emitting an invalid `NOT IN ()`).
+
+        `resolve_snmp_conditions=False` means SNMP data was unavailable this tick, so
+        we cannot observe whether SNMP-derived conditions (iface-down/congestion/spike)
+        are still active -- leave those OPEN rather than resolving them. ICMP-derived
+        conditions (offline/packet-loss) remain eligible for resolution either way.
         """
         active_condition_keys = list(active_condition_keys)
+        snmp_guard = ""
+        if not resolve_snmp_conditions:
+            snmp_guard = " AND " + " AND ".join(
+                "condition_key NOT LIKE ?" for _ in self._SNMP_DERIVED_SUFFIXES)
+        snmp_guard_params = tuple("%" + suffix for suffix in self._SNMP_DERIVED_SUFFIXES) \
+            if not resolve_snmp_conditions else ()
         with self._lock:
             if active_condition_keys:
                 placeholders = ",".join("?" for _ in active_condition_keys)
                 cur = self.conn.execute(
                     f"UPDATE alerts SET status='RESOLVED', updated_at=?"
                     f" WHERE device_id=? AND status='OPEN'"
-                    f" AND condition_key NOT IN ({placeholders})",
-                    (now, device_id, *active_condition_keys))
+                    f" AND condition_key NOT IN ({placeholders})"
+                    f"{snmp_guard}",
+                    (now, device_id, *active_condition_keys, *snmp_guard_params))
             else:
                 cur = self.conn.execute(
-                    "UPDATE alerts SET status='RESOLVED', updated_at=?"
-                    " WHERE device_id=? AND status='OPEN'",
-                    (now, device_id))
+                    f"UPDATE alerts SET status='RESOLVED', updated_at=?"
+                    f" WHERE device_id=? AND status='OPEN'"
+                    f"{snmp_guard}",
+                    (now, device_id, *snmp_guard_params))
             self.conn.commit()
             return cur.rowcount
 

@@ -17,6 +17,15 @@ SET = Settings(polling_interval_seconds=1.0, icmp_timeout_seconds=2.0,
 def _up(ip, count=3, timeout=1): return {"reachable": True, "rtt_ms": 1.0, "packet_loss": 0.0}
 def _down(ip, count=3, timeout=1): return {"reachable": False, "rtt_ms": 0.0, "packet_loss": 100.0}
 def _snmp_fail(host, *, snmp, if_index, port=161): raise RuntimeError("no snmp")
+def _snmp_iface_down(host, *, snmp, if_index, port=161):
+    return {"in_octets": 0, "out_octets": 0, "in_pkts": 0, "out_pkts": 0, "oper_status": "down"}
+def _snmp_iface_up(host, *, snmp, if_index, port=161):
+    return {"in_octets": 0, "out_octets": 0, "in_pkts": 0, "out_pkts": 0, "oper_status": "up"}
+
+def _iface_down_row(db):
+    return db.conn.execute(
+        "SELECT alert_id, status FROM alerts WHERE device_id=? AND condition_key=?",
+        ("RT-01", "RT-01:iface-down")).fetchone()
 
 def _db(tmp_path):
     d = Database(tmp_path / "t.db"); d.init_schema(); return d
@@ -74,3 +83,44 @@ def test_auto_recovery_resolves_stale_alert(tmp_path):
         "SELECT status FROM alerts WHERE device_id=? AND condition_key=?",
         ("RT-01", "RT-01:offline")).fetchone()
     assert row["status"] == "RESOLVED"
+
+
+def test_transient_snmp_failure_does_not_resolve_snmp_alert(tmp_path):
+    s = StateStore(); db = _db(tmp_path)
+    # SNMP reachable, iface reports down -> iface-down alert fires OPEN
+    tick(DEV, s, db, now=1000.0, settings=SET, ping=_up, snmp_poll=_snmp_iface_down)
+    assert _iface_down_row(db)["status"] == "OPEN"
+
+    # this cycle's SNMP poll raises (transient failure): we can't observe iface
+    # state, so the alert must NOT be silently resolved
+    tick(DEV, s, db, now=1001.0, settings=SET, ping=_up, snmp_poll=_snmp_fail)
+    assert _iface_down_row(db)["status"] == "OPEN"
+
+
+def test_snmp_present_and_condition_cleared_still_resolves(tmp_path):
+    s = StateStore(); db = _db(tmp_path)
+    tick(DEV, s, db, now=1000.0, settings=SET, ping=_up, snmp_poll=_snmp_iface_down)
+    assert _iface_down_row(db)["status"] == "OPEN"
+
+    # SNMP succeeds this cycle and reports the interface back up -> real recovery
+    tick(DEV, s, db, now=1001.0, settings=SET, ping=_up, snmp_poll=_snmp_iface_up)
+    assert _iface_down_row(db)["status"] == "RESOLVED"
+
+
+def test_no_duplicate_refire_across_snmp_fail_then_recover(tmp_path):
+    s = StateStore(); db = _db(tmp_path)
+    tick(DEV, s, db, now=1000.0, settings=SET, ping=_up, snmp_poll=_snmp_iface_down)
+    first_id = _iface_down_row(db)["alert_id"]
+
+    # transient SNMP failure in between -- must not resolve-then-refire
+    tick(DEV, s, db, now=1001.0, settings=SET, ping=_up, snmp_poll=_snmp_fail)
+
+    # SNMP recovers and the interface is *still* down -> same alert, same id,
+    # never a second row (which would mean a duplicate push notification)
+    tick(DEV, s, db, now=1002.0, settings=SET, ping=_up, snmp_poll=_snmp_iface_down)
+    rows = db.conn.execute(
+        "SELECT alert_id, status FROM alerts WHERE device_id=? AND condition_key=?",
+        ("RT-01", "RT-01:iface-down")).fetchall()
+    assert len(rows) == 1
+    assert rows[0]["alert_id"] == first_id
+    assert rows[0]["status"] == "OPEN"

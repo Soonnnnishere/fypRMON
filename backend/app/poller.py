@@ -59,5 +59,6 @@ def tick(device, state, db, now, settings, *, ping=ping_host, snmp_poll=poll_int
                         fault_title=a["fault_title"], fault_description=a["fault_description"],
                         severity_level=a["severity_level"], now=telemetry["timestamp"])
         fired_keys.append(a["condition_key"])
-    db.resolve_stale_alerts(device.device_id, fired_keys, now=telemetry["timestamp"])
+    db.resolve_stale_alerts(device.device_id, fired_keys, now=telemetry["timestamp"],
+                            resolve_snmp_conditions=(snmp is not None))
     return telemetry
