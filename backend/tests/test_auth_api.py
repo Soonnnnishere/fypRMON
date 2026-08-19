@@ -35,7 +35,7 @@ def test_rbac_viewer_cannot_ack_admin_can(tmp_path):
     app.state.db.upsert_alert(device_id="SW-01", condition_key="k",
         fault_title="t", fault_description="d", severity_level="CRITICAL",
         now="2026-08-19T00:00:00Z")
-    aid = app.state.db.list_alerts(hours=48, now="x")[0]["alert_id"]
+    aid = app.state.db.list_alerts(hours=48, now="2026-08-19T00:05:00Z")[0]["alert_id"]
     vtok = _login(c, "viewer", "viewer123").json()["access_token"]
     assert c.post(f"/alerts/{aid}/ack", headers={"Authorization": f"Bearer {vtok}"}).status_code == 403
     atok = _login(c, "admin", "admin123").json()["access_token"]

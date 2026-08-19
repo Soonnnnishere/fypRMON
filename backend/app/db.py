@@ -1,7 +1,17 @@
 import sqlite3
 import threading
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
+
+_ISO_FMT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def _shift_iso(now: str, *, hours: float) -> str:
+    """Parse an iso_utc-style '...Z' timestamp, shift by `hours`, reformat the same way."""
+    dt = datetime.fromisoformat(now.replace("Z", "+00:00"))
+    shifted = dt - timedelta(hours=hours)
+    return shifted.strftime(_ISO_FMT)
 
 
 class Database:
@@ -87,10 +97,44 @@ class Database:
             return dict(row) if row is not None else None
 
     def list_alerts(self, hours: int, now: str) -> list[dict]:
+        cutoff = _shift_iso(now, hours=hours)
         with self._lock:
             rows = self.conn.execute(
-                "SELECT * FROM alerts ORDER BY updated_at DESC").fetchall()
-            return [dict(r) for r in rows]  # hours-window filtering added later with real timestamps
+                "SELECT * FROM alerts WHERE status='OPEN' AND updated_at >= ?"
+                " ORDER BY updated_at DESC", (cutoff,)).fetchall()
+            return [dict(r) for r in rows]
+
+    def resolve_stale_alerts(self, device_id: str, active_condition_keys, now: str) -> int:
+        """Close any OPEN alert for this device whose condition no longer fires.
+
+        If `active_condition_keys` is empty, the device is fully healthy: resolve
+        ALL of its OPEN alerts (avoid emitting an invalid `NOT IN ()`).
+        """
+        active_condition_keys = list(active_condition_keys)
+        with self._lock:
+            if active_condition_keys:
+                placeholders = ",".join("?" for _ in active_condition_keys)
+                cur = self.conn.execute(
+                    f"UPDATE alerts SET status='RESOLVED', updated_at=?"
+                    f" WHERE device_id=? AND status='OPEN'"
+                    f" AND condition_key NOT IN ({placeholders})",
+                    (now, device_id, *active_condition_keys))
+            else:
+                cur = self.conn.execute(
+                    "UPDATE alerts SET status='RESOLVED', updated_at=?"
+                    " WHERE device_id=? AND status='OPEN'",
+                    (now, device_id))
+            self.conn.commit()
+            return cur.rowcount
+
+    def prune_resolved_alerts(self, now: str, retain_hours: int = 24) -> int:
+        cutoff = _shift_iso(now, hours=retain_hours)
+        with self._lock:
+            cur = self.conn.execute(
+                "DELETE FROM alerts WHERE status='RESOLVED' AND updated_at < ?",
+                (cutoff,))
+            self.conn.commit()
+            return cur.rowcount
 
     def get_user(self, username: str):
         with self._lock:
