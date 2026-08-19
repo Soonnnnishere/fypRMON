@@ -1,11 +1,33 @@
 import Foundation
 
 enum APIConfig {
-    // Running Swift Playgrounds on the same Mac as the backend.
-    // Live mode needs this backend reachable; plain-HTTP localhost may be
-    // blocked by App Transport Security in Swift Playgrounds, so Mock is the
-    // safe default.
-    static let baseURL = URL(string: "http://localhost:8000")!
+    // Live mode points at the RMON Edge Server on EC2 over HTTPS. The backend
+    // serves a self-signed cert, so requests go through `session` below, whose
+    // delegate trusts that cert for `backendHost` (Mock mode stays offline).
+    static let backendHost = "15.134.217.248"
+    static let baseURL = URL(string: "https://\(backendHost):8443")!
+
+    /// URLSession that accepts the edge server's self-signed certificate for
+    /// `backendHost` only; every other host uses normal system trust.
+    static let session = URLSession(configuration: .default,
+                                    delegate: SelfSignedTrust(),
+                                    delegateQueue: nil)
+}
+
+/// Trusts the RMON edge server's self-signed TLS cert for `APIConfig.backendHost`.
+/// Any other host falls back to default trust evaluation, so this is scoped and safe.
+final class SelfSignedTrust: NSObject, URLSessionDelegate {
+    func urlSession(_ session: URLSession,
+                    didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              challenge.protectionSpace.host == APIConfig.backendHost,
+              let trust = challenge.protectionSpace.serverTrust else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        completionHandler(.useCredential, URLCredential(trust: trust))
+    }
 }
 
 enum Coders {
@@ -72,7 +94,7 @@ struct LiveDataSource: DataSource {
     }
 
     private func send<T: Decodable>(_ req: URLRequest) async throws -> T {
-        let (data, response) = try await URLSession.shared.data(for: authorized(req))
+        let (data, response) = try await APIConfig.session.data(for: authorized(req))
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             throw APIError.http(http.statusCode)
         }
