@@ -1,3 +1,4 @@
+from app import alerting, metrics
 from app.metrics import octets_to_mbps, humanize_count, spike_subtext
 
 
@@ -38,3 +39,10 @@ def test_spike_none_when_flat():
 
 def test_spike_no_baseline():
     assert spike_subtext(current=10.0, rolling_avg=0.0) == "Nominal"
+
+
+def test_alerting_spike_threshold_is_metrics_spike_threshold():
+    # alerting.py must import the constant from metrics.py, not redefine it,
+    # so the two names are the exact same object (single source of truth).
+    assert alerting.SPIKE_THRESHOLD_PCT is metrics.SPIKE_THRESHOLD_PCT
+    assert metrics.SPIKE_THRESHOLD_PCT == 50.0

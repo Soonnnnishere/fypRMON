@@ -1,3 +1,6 @@
+SPIKE_THRESHOLD_PCT = 50.0
+
+
 def octets_to_mbps(prev: int, curr: int, seconds: float) -> float:
     """Convert a byte-counter delta into Mbps. Guards counter wrap & zero interval."""
     if seconds <= 0 or curr < prev:
@@ -14,7 +17,7 @@ def humanize_count(n: int) -> str:
     return str(n)
 
 
-def spike_subtext(current: float, rolling_avg: float, threshold_pct: float = 50.0) -> str:
+def spike_subtext(current: float, rolling_avg: float, threshold_pct: float = SPIKE_THRESHOLD_PCT) -> str:
     if rolling_avg <= 0:
         return "Nominal"
     pct = (current - rolling_avg) / rolling_avg * 100
