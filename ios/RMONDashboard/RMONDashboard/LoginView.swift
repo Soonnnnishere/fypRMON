@@ -5,6 +5,7 @@ import SwiftUI
 /// offline (see `AuthStore.authenticateMockAdmin`).
 struct LoginView: View {
     @EnvironmentObject var auth: AuthStore
+    @EnvironmentObject var app: AppModel
     @State private var username = ""
     @State private var password = ""
     @State private var errorMessage: String?
@@ -46,6 +47,19 @@ struct LoginView: View {
                 .frame(maxWidth: 340)
             }
             .padding()
+        }
+        .overlay(alignment: .topLeading) {
+            // Escape hatch: return to the offline Mock demo instead of being
+            // stranded here when Live has no session (the Mock/Live toggle
+            // lives in the Assets tab, unreachable while this view is shown).
+            Button {
+                app.mode = .mock
+            } label: {
+                Label("Back to Mock", systemImage: "chevron.left")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(Palette.cyan)
+                    .padding()
+            }
         }
     }
 
