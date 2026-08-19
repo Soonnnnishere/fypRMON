@@ -54,7 +54,9 @@ def test_verify_bad_stored_is_false():
     assert not verify_password("x", "not-a-valid-hash")
 
 def test_token_roundtrip():
-    tok = create_access_token("admin", "admin", now=1_000_000)
+    import time
+    now = int(time.time())  # present time so exp is in the future (decode verifies exp)
+    tok = create_access_token("admin", "admin", now=now)
     claims = decode_token(tok)
     assert claims["sub"] == "admin" and claims["role"] == "admin"
 
