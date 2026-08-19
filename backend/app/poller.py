@@ -49,6 +49,7 @@ def tick(device, state, db, now, settings, *, ping=ping_host, snmp_poll=poll_int
     }
     state.record(device.device_id, telemetry=telemetry, mbps_sample=total_mbps)
 
+    fired_keys = []
     for a in evaluate_conditions(device_id=device.device_id, offline=offline,
             oper_status=oper_status, mbps=total_mbps, rolling_avg=rolling_avg,
             packet_loss=packet_loss, rx_mbps=rx_mbps, tx_mbps=tx_mbps,
@@ -57,4 +58,7 @@ def tick(device, state, db, now, settings, *, ping=ping_host, snmp_poll=poll_int
         db.upsert_alert(device_id=device.device_id, condition_key=a["condition_key"],
                         fault_title=a["fault_title"], fault_description=a["fault_description"],
                         severity_level=a["severity_level"], now=telemetry["timestamp"])
+        fired_keys.append(a["condition_key"])
+    db.resolve_stale_alerts(device.device_id, fired_keys, now=telemetry["timestamp"],
+                            resolve_snmp_conditions=(snmp is not None))
     return telemetry

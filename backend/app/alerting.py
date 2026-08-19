@@ -1,6 +1,7 @@
 """Pure alert-rule engine. No side effects/IO. Returns list of alert dicts."""
 
-SPIKE_THRESHOLD_PCT = 50.0
+from app.metrics import SPIKE_THRESHOLD_PCT
+
 SPIKE_MIN_BASELINE = 1.0
 PACKET_LOSS_WARN_PCT = 20.0
 

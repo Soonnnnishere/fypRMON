@@ -1,7 +1,17 @@
 import sqlite3
 import threading
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
+
+_ISO_FMT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def _shift_iso(now: str, *, hours: float) -> str:
+    """Parse an iso_utc-style '...Z' timestamp, shift by `hours`, reformat the same way."""
+    dt = datetime.fromisoformat(now.replace("Z", "+00:00"))
+    shifted = dt - timedelta(hours=hours)
+    return shifted.strftime(_ISO_FMT)
 
 
 class Database:
@@ -31,7 +41,8 @@ class Database:
                 user_id TEXT PRIMARY KEY,
                 username TEXT UNIQUE NOT NULL,
                 password_hash TEXT,
-                role TEXT NOT NULL DEFAULT 'viewer'
+                role TEXT NOT NULL DEFAULT 'viewer',
+                password TEXT  -- DEMO ONLY: plaintext for viva reference; remove for production
             );
             CREATE TABLE IF NOT EXISTS device_tokens (
                 token TEXT PRIMARY KEY,
@@ -43,6 +54,12 @@ class Database:
         # migration: add alerts.notified if an older DB predates it
         try:
             self.conn.execute("ALTER TABLE alerts ADD COLUMN notified INTEGER NOT NULL DEFAULT 0")
+            self.conn.commit()
+        except sqlite3.OperationalError:
+            pass  # column already exists
+        # migration: add system_users.password (DEMO plaintext) to pre-existing DBs
+        try:
+            self.conn.execute("ALTER TABLE system_users ADD COLUMN password TEXT")
             self.conn.commit()
         except sqlite3.OperationalError:
             pass  # column already exists
@@ -80,10 +97,62 @@ class Database:
             return dict(row) if row is not None else None
 
     def list_alerts(self, hours: int, now: str) -> list[dict]:
+        cutoff = _shift_iso(now, hours=hours)
         with self._lock:
             rows = self.conn.execute(
-                "SELECT * FROM alerts ORDER BY updated_at DESC").fetchall()
-            return [dict(r) for r in rows]  # hours-window filtering added later with real timestamps
+                "SELECT * FROM alerts WHERE status='OPEN' AND updated_at >= ?"
+                " ORDER BY updated_at DESC", (cutoff,)).fetchall()
+            return [dict(r) for r in rows]
+
+    # condition_key suffixes that only alerting.evaluate_conditions can emit from SNMP
+    # data (ifOperStatus / octet counters). Must stay in sync with app.alerting.
+    _SNMP_DERIVED_SUFFIXES = (":iface-down", ":congestion", ":spike")
+
+    def resolve_stale_alerts(self, device_id: str, active_condition_keys, now: str,
+                             *, resolve_snmp_conditions: bool = True) -> int:
+        """Close any OPEN alert for this device whose condition no longer fires.
+
+        If `active_condition_keys` is empty, the device is fully healthy: resolve
+        ALL of its OPEN alerts (avoid emitting an invalid `NOT IN ()`).
+
+        `resolve_snmp_conditions=False` means SNMP data was unavailable this tick, so
+        we cannot observe whether SNMP-derived conditions (iface-down/congestion/spike)
+        are still active -- leave those OPEN rather than resolving them. ICMP-derived
+        conditions (offline/packet-loss) remain eligible for resolution either way.
+        """
+        active_condition_keys = list(active_condition_keys)
+        snmp_guard = ""
+        if not resolve_snmp_conditions:
+            snmp_guard = " AND " + " AND ".join(
+                "condition_key NOT LIKE ?" for _ in self._SNMP_DERIVED_SUFFIXES)
+        snmp_guard_params = tuple("%" + suffix for suffix in self._SNMP_DERIVED_SUFFIXES) \
+            if not resolve_snmp_conditions else ()
+        with self._lock:
+            if active_condition_keys:
+                placeholders = ",".join("?" for _ in active_condition_keys)
+                cur = self.conn.execute(
+                    f"UPDATE alerts SET status='RESOLVED', updated_at=?"
+                    f" WHERE device_id=? AND status='OPEN'"
+                    f" AND condition_key NOT IN ({placeholders})"
+                    f"{snmp_guard}",
+                    (now, device_id, *active_condition_keys, *snmp_guard_params))
+            else:
+                cur = self.conn.execute(
+                    f"UPDATE alerts SET status='RESOLVED', updated_at=?"
+                    f" WHERE device_id=? AND status='OPEN'"
+                    f"{snmp_guard}",
+                    (now, device_id, *snmp_guard_params))
+            self.conn.commit()
+            return cur.rowcount
+
+    def prune_resolved_alerts(self, now: str, retain_hours: int = 24) -> int:
+        cutoff = _shift_iso(now, hours=retain_hours)
+        with self._lock:
+            cur = self.conn.execute(
+                "DELETE FROM alerts WHERE status='RESOLVED' AND updated_at < ?",
+                (cutoff,))
+            self.conn.commit()
+            return cur.rowcount
 
     def get_user(self, username: str):
         with self._lock:
@@ -91,11 +160,13 @@ class Database:
                 "SELECT * FROM system_users WHERE username=?", (username,)).fetchone()
             return dict(row) if row else None
 
-    def create_user(self, *, username: str, password_hash: str, role: str) -> None:
+    def create_user(self, *, username: str, password_hash: str, role: str,
+                    password: str | None = None) -> None:
         with self._lock:
             self.conn.execute(
-                "INSERT OR IGNORE INTO system_users(user_id,username,password_hash,role)"
-                " VALUES(?,?,?,?)", (f"USR-{username}", username, password_hash, role))
+                "INSERT OR IGNORE INTO system_users(user_id,username,password_hash,role,password)"
+                " VALUES(?,?,?,?,?)",
+                (f"USR-{username}", username, password_hash, role, password))
             self.conn.commit()
 
     def seed_default_users(self, hasher) -> None:
@@ -103,8 +174,10 @@ class Database:
             count = self.conn.execute("SELECT COUNT(*) FROM system_users").fetchone()[0]
         if count:
             return
-        self.create_user(username="admin", password_hash=hasher("admin123"), role="admin")
-        self.create_user(username="viewer", password_hash=hasher("viewer123"), role="viewer")
+        self.create_user(username="admin", password_hash=hasher("admin123"), role="admin",
+                         password="admin123")
+        self.create_user(username="viewer", password_hash=hasher("viewer123"), role="viewer",
+                         password="viewer123")
 
     def add_device_token(self, token: str, now: str) -> None:
         with self._lock:

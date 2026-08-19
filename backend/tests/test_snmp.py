@@ -21,32 +21,35 @@ def test_build_user_data_unknown_protocol_raises():
         build_user_data(c)
 
 def test_poll_interface_maps_fields(monkeypatch):
-    async def fake_getcmd(engine, user, target, ctx, objtype):
-        return (None, None, 0, [(objtype, 1)])   # every OID -> 1 -> oper_status "up"
+    calls = {"n": 0}
+    async def fake_getcmd(engine, user, target, ctx, *objtypes):
+        calls["n"] += 1
+        # every OID -> 1 -> oper_status "up"; varBinds returned in the same
+        # order as the ObjectTypes passed in (single batched GET request).
+        return (None, None, 0, [(ot, 1) for ot in objtypes])
     monkeypatch.setattr(snmpmod, "getCmd", fake_getcmd)
     r = poll_interface("127.0.0.1", snmp=_cfg(), if_index=2, port=161)
     for k in ("in_octets","out_octets","in_pkts","out_pkts","oper_status"):
         assert k in r
     assert r["oper_status"] == "up"
+    assert calls["n"] == 1   # single round-trip, not one per OID
 
 def test_poll_interface_oper_status_down(monkeypatch):
     # _OIDS is polled in a fixed insertion order (in_octets, out_octets,
-    # in_pkts, out_pkts, oper_status), so the oper_status OID is always the
-    # last of the 5 calls per poll_interface invocation.
+    # in_pkts, out_pkts, oper_status); a single getCmd call is issued with
+    # all 5 ObjectTypes and the varBinds come back in that same order.
     oid_order = list(snmpmod._OIDS)
     assert oid_order[-1] == "oper_status"
-    calls = {"n": 0}
-    async def fake_getcmd(engine, user, target, ctx, objtype):
-        key = oid_order[calls["n"] % len(oid_order)]
-        calls["n"] += 1
-        value = 2 if key == "oper_status" else 0
-        return (None, None, 0, [(objtype, value)])
+    async def fake_getcmd(engine, user, target, ctx, *objtypes):
+        assert len(objtypes) == 5
+        values = [2 if key == "oper_status" else 0 for key in oid_order]
+        return (None, None, 0, list(zip(objtypes, values)))
     monkeypatch.setattr(snmpmod, "getCmd", fake_getcmd)
     r = poll_interface("127.0.0.1", snmp=_cfg(), if_index=2, port=161)
     assert r["oper_status"] == "down"
 
 def test_poll_interface_raises_on_snmp_error(monkeypatch):
-    async def fake_getcmd(engine, user, target, ctx, objtype):
+    async def fake_getcmd(engine, user, target, ctx, *objtypes):
         return ("no response from host", None, 0, [])
     monkeypatch.setattr(snmpmod, "getCmd", fake_getcmd)
     with pytest.raises(RuntimeError):

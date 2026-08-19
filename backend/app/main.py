@@ -42,6 +42,7 @@ def _poll_cycle(config, state, db):
             tick(dev, state, db, now, config.settings)
         except Exception:
             pass  # one bad device must not kill the cycle
+    db.prune_resolved_alerts(iso_utc(now))
     # Phase-2: push each NEW critical alert exactly once (deduped by alerts.notified)
     tokens = db.list_device_tokens()
     for row in db.unnotified_critical_alerts():

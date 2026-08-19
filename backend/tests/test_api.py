@@ -1,5 +1,8 @@
+import time
+
 from fastapi.testclient import TestClient
 from app.main import create_app
+from app.timeutil import iso_utc
 
 
 def _client(tmp_path):
@@ -36,13 +39,16 @@ def test_telemetry_404_before_poll(tmp_path):
 def test_alerts_and_ack(tmp_path):
     app, client = _client(tmp_path)
     headers = _admin_headers(client)
+    # fresh timestamp: a just-fired OPEN alert must fall inside the default
+    # 48-hour /alerts window regardless of when this test runs
+    fresh_ts = iso_utc(time.time())
     app.state.db.upsert_alert(device_id="SW-01", condition_key="SW-01:iface-down",
         fault_title="Port 2 Offline", fault_description="Link down",
-        severity_level="CRITICAL", now="2026-08-18T05:32:00Z")
+        severity_level="CRITICAL", now=fresh_ts)
     alerts = client.get("/alerts", headers=headers).json()
     assert len(alerts) == 1
     a = alerts[0]
-    assert a["timestamp"] == "2026-08-18T05:32:00Z"    # mapped from updated_at
+    assert a["timestamp"] == fresh_ts    # mapped from updated_at
     assert a["acknowledgment_status"] == "Unacknowledged"
     r = client.post(f"/alerts/{a['alert_id']}/ack", headers=headers)
     assert r.status_code == 200
