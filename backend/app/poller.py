@@ -5,22 +5,23 @@ from app.alerting import evaluate_conditions
 from app.timeutil import iso_utc
 
 
-def tick(device, state, db, now, *, ping=ping_host, snmp_poll=poll_interface):
-    reach = ping(device.ip, count=2, timeout=1)
-    reachable = reach["reachable"]
+def tick(device, state, db, now, settings, *, ping=ping_host, snmp_poll=poll_interface):
+    iface = device.primary_interface
+    reach = ping(device.ip_address, count=2, timeout=settings.icmp_timeout_seconds)
     packet_loss = reach["packet_loss"]
+    fails = state.note_reachability(device.device_id, reach["reachable"])
+    offline = fails >= settings.icmp_failure_threshold
 
     snmp = None
     try:
-        snmp = snmp_poll(device.ip, community=device.snmp_community,
-                         if_index=device.if_index)
+        snmp = snmp_poll(device.ip_address, snmp=device.snmp,
+                         if_index=iface.if_index, port=device.snmp.port)
     except Exception:
         snmp = None
 
     rx_mbps = tx_mbps = 0.0
     oper_status = "up"
     rx_packets = tx_packets = "0"
-
     if snmp is not None:
         oper_status = snmp["oper_status"]
         rx_packets = humanize_count(snmp["in_pkts"])
@@ -35,25 +36,24 @@ def tick(device, state, db, now, *, ping=ping_host, snmp_poll=poll_interface):
                        out_octets=snmp["out_octets"], ts=now)
 
     total_mbps = round(rx_mbps + tx_mbps, 1)
-    rolling_avg = state.rolling_avg(device.device_id)   # BEFORE recording current
+    rolling_avg = state.rolling_avg(device.device_id)
 
     telemetry = {
         "device_id": device.device_id,
-        "port_identifier": f"Port {device.if_index}",
-        "total_mbps": total_mbps,
-        "rx_mbps": rx_mbps,
-        "tx_mbps": tx_mbps,
-        "rx_packets": rx_packets,
-        "tx_packets": tx_packets,
+        "port_identifier": iface.port_identifier,
+        "total_mbps": total_mbps, "rx_mbps": rx_mbps, "tx_mbps": tx_mbps,
+        "rx_packets": rx_packets, "tx_packets": tx_packets,
         "spike": spike_subtext(total_mbps, rolling_avg),
-        "status": "ONLINE" if reachable else "OFFLINE",
+        "status": "OFFLINE" if offline else "ONLINE",
         "timestamp": iso_utc(now),
     }
     state.record(device.device_id, telemetry=telemetry, mbps_sample=total_mbps)
 
-    for a in evaluate_conditions(device_id=device.device_id, reachable=reachable,
-                                 oper_status=oper_status, mbps=total_mbps,
-                                 rolling_avg=rolling_avg, packet_loss=packet_loss):
+    for a in evaluate_conditions(device_id=device.device_id, offline=offline,
+            oper_status=oper_status, mbps=total_mbps, rolling_avg=rolling_avg,
+            packet_loss=packet_loss, rx_mbps=rx_mbps, tx_mbps=tx_mbps,
+            capacity_mbps=iface.max_capacity_mbps,
+            congestion_threshold_pct=settings.congestion_threshold_percent):
         db.upsert_alert(device_id=device.device_id, condition_key=a["condition_key"],
                         fault_title=a["fault_title"], fault_description=a["fault_description"],
                         severity_level=a["severity_level"], now=telemetry["timestamp"])

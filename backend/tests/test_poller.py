@@ -1,52 +1,54 @@
+from types import SimpleNamespace
 from app.poller import tick
 from app.state import StateStore
 from app.db import Database
-from app.config import Device
+from app.config import Device, SNMPConfig, Interface, Settings
 
+SNMP = SNMPConfig(version="3", username="rmon_admin", auth_protocol="SHA",
+    auth_password="fyp12345", priv_protocol="AES", priv_password="fyp12345",
+    security_level="authPriv", port=161)
+DEV = Device(device_id="RT-01", name="R", ip_address="10.0.0.1", device_type="router",
+    location="L", icon="router", snmp=SNMP,
+    interfaces=[Interface(port_identifier="eth0", if_index=2, max_capacity_mbps=1000.0)])
+SET = Settings(polling_interval_seconds=1.0, icmp_timeout_seconds=2.0,
+    icmp_failure_threshold=3, congestion_threshold_percent=85.0)
 
-DEV = Device(device_id="SW-01", name="R1", ip="127.0.0.1", location="L",
-             icon="router", snmp_community="public", if_index=1)
+def _up(ip, count=3, timeout=1): return {"reachable": True, "rtt_ms": 1.0, "packet_loss": 0.0}
+def _down(ip, count=3, timeout=1): return {"reachable": False, "rtt_ms": 0.0, "packet_loss": 100.0}
+def _snmp_fail(host, *, snmp, if_index, port=161): raise RuntimeError("no snmp")
 
+def _db(tmp_path):
+    d = Database(tmp_path / "t.db"); d.init_schema(); return d
 
-def _fake_ping_up(ip, count=3, timeout=1):
-    return {"reachable": True, "rtt_ms": 1.0, "packet_loss": 0.0}
+def test_port_identifier_from_interface(tmp_path):
+    t = tick(DEV, StateStore(), _db(tmp_path), now=1000.0, settings=SET,
+             ping=_up, snmp_poll=_snmp_fail)
+    assert t["port_identifier"] == "eth0"
 
+def test_offline_debounce_threshold(tmp_path):
+    s = StateStore(); db = _db(tmp_path)
+    t1 = tick(DEV, s, db, now=1000.0, settings=SET, ping=_down, snmp_poll=_snmp_fail)
+    assert t1["status"] == "ONLINE"          # 1 failure < 3
+    tick(DEV, s, db, now=1001.0, settings=SET, ping=_down, snmp_poll=_snmp_fail)  # 2
+    t3 = tick(DEV, s, db, now=1002.0, settings=SET, ping=_down, snmp_poll=_snmp_fail)  # 3
+    assert t3["status"] == "OFFLINE"
+    assert any(a["severity_level"] == "CRITICAL" for a in db.list_alerts(hours=48, now="x"))
 
-def _fake_ping_down(ip, count=3, timeout=1):
-    return {"reachable": False, "rtt_ms": 0.0, "packet_loss": 100.0}
+def test_recovery_resets_streak(tmp_path):
+    s = StateStore(); db = _db(tmp_path)
+    for n in (1000.0, 1001.0): tick(DEV, s, db, now=n, settings=SET, ping=_down, snmp_poll=_snmp_fail)
+    t = tick(DEV, s, db, now=1002.0, settings=SET, ping=_up, snmp_poll=_snmp_fail)
+    assert t["status"] == "ONLINE"
 
-
-def test_tick_offline_sets_status_and_alert(tmp_path):
-    state = StateStore()
-    db = Database(tmp_path / "t.db"); db.init_schema()
-
-    def snmp_fail(host, community="public", if_index=1):
-        raise RuntimeError("no snmp")
-
-    tel = tick(DEV, state, db, now=1000.0, ping=_fake_ping_down, snmp_poll=snmp_fail)
-    assert tel["status"] == "OFFLINE"
-    assert tel["total_mbps"] == 0.0
-    alerts = db.list_alerts(hours=48, now="x")
-    assert any(a["severity_level"] == "CRITICAL" for a in alerts)
-
-
-def test_tick_computes_mbps_from_delta(tmp_path):
-    state = StateStore()
-    db = Database(tmp_path / "t.db"); db.init_schema()
+def test_mbps_delta_and_congestion(tmp_path):
+    s = StateStore(); db = _db(tmp_path)
     counters = {"in": 0, "out": 0}
-
-    def snmp(host, community="public", if_index=1):
+    def snmp(host, *, snmp, if_index, port=161):
         return {"in_octets": counters["in"], "out_octets": counters["out"],
                 "in_pkts": 1_420_000, "out_pkts": 890_000, "oper_status": "up"}
-
-    # first tick: no previous counters -> 0 Mbps, primes prev
-    t1 = tick(DEV, state, db, now=1000.0, ping=_fake_ping_up, snmp_poll=snmp)
-    assert t1["total_mbps"] == 0.0
-    assert t1["status"] == "ONLINE"
-    assert t1["rx_packets"] == "1.42M"
-
-    # advance counters by 1_000_000 in-octets over 1s -> 8 Mbps rx
-    counters["in"] = 1_000_000
-    t2 = tick(DEV, state, db, now=1001.0, ping=_fake_ping_up, snmp_poll=snmp)
-    assert t2["rx_mbps"] == 8.0
-    assert t2["total_mbps"] == 8.0
+    tick(DEV, s, db, now=1000.0, settings=SET, ping=_up, snmp_poll=snmp)  # prime
+    # 900 Mbps rx over 1s = 112_500_000 bytes; >85% of 1000 -> congestion
+    counters["in"] = 112_500_000
+    t = tick(DEV, s, db, now=1001.0, settings=SET, ping=_up, snmp_poll=snmp)
+    assert t["rx_mbps"] == 900.0
+    assert any("Congestion" in a["fault_title"] for a in db.list_alerts(hours=48, now="x"))
