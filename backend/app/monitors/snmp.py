@@ -1,14 +1,14 @@
 import asyncio
 
 from pysnmp.hlapi.asyncio import (
-    getCmd,
-    SnmpEngine,
-    CommunityData,
-    UdpTransportTarget,
-    ContextData,
-    ObjectType,
-    ObjectIdentity,
+    getCmd, SnmpEngine, UsmUserData, UdpTransportTarget, ContextData,
+    ObjectType, ObjectIdentity,
+    usmHMACSHAAuthProtocol, usmHMACMD5AuthProtocol,
+    usmAesCfb128Protocol, usmDESPrivProtocol,
 )
+
+_AUTH = {"SHA": usmHMACSHAAuthProtocol, "MD5": usmHMACMD5AuthProtocol}
+_PRIV = {"AES": usmAesCfb128Protocol, "DES": usmDESPrivProtocol}
 
 _OIDS = {
     "in_octets": "1.3.6.1.2.1.2.2.1.10",
@@ -19,16 +19,22 @@ _OIDS = {
 }
 
 
-async def _get(host, community, if_index):
+def build_user_data(snmp):
+    """SNMPv3 authPriv credentials from an SNMPConfig-like object."""
+    return UsmUserData(
+        snmp.username, snmp.auth_password, snmp.priv_password,
+        authProtocol=_AUTH[snmp.auth_protocol],
+        privProtocol=_PRIV[snmp.priv_protocol],
+    )
+
+
+async def _get(host, port, user_data, if_index):
     out = {}
     for key, base in _OIDS.items():
         errI, errS, errIdx, binds = await getCmd(
-            SnmpEngine(),
-            CommunityData(community, mpModel=1),
-            UdpTransportTarget((host, 161)),
-            ContextData(),
-            ObjectType(ObjectIdentity(f"{base}.{if_index}")),
-        )
+            SnmpEngine(), user_data,
+            UdpTransportTarget((host, port)), ContextData(),
+            ObjectType(ObjectIdentity(f"{base}.{if_index}")))
         if errI or errS:
             raise RuntimeError(f"SNMP error: {errI or errS}")
         out[key] = int(binds[0][1])
@@ -36,5 +42,5 @@ async def _get(host, community, if_index):
     return out
 
 
-def poll_interface(host: str, community: str = "public", if_index: int = 1) -> dict:
-    return asyncio.run(_get(host, community, if_index))
+def poll_interface(host, *, snmp, if_index, port=161) -> dict:
+    return asyncio.run(_get(host, port, build_user_data(snmp), if_index))

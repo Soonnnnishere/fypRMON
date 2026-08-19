@@ -1,9 +1,0 @@
-poll_interval_seconds: 2
-devices:
-  - device_id: "SW-01"
-    name: "Virtual Core Router"
-    ip: "127.0.0.1"          # replace with EC2 public IP
-    location: "AWS us-east-1"
-    icon: "router"
-    snmp_community: "public"
-    if_index: 1

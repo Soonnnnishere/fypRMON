@@ -39,7 +39,7 @@ def _poll_cycle(config, state, db):
     now = time.time()
     for dev in config.devices:
         try:
-            tick(dev, state, db, now)
+            tick(dev, state, db, now, config.settings)
         except Exception:
             pass  # one bad device must not kill the cycle
     # Phase-2: push each NEW critical alert exactly once (deduped by alerts.notified)
@@ -72,7 +72,13 @@ def create_app(*, start_poller=True, db_path="rmon.db", config_path=None) -> Fas
         allow_headers=["*"],
     )
 
-    resolved_config_path = config_path or (Path(__file__).parent / "devices.yaml")
+    if config_path is not None:
+        resolved_config_path = config_path
+    else:
+        default_path = Path(__file__).parent / "devices.yaml"
+        if not default_path.exists():
+            default_path = Path(__file__).parent / "devices.example.yaml"
+        resolved_config_path = default_path
     config = load_config(resolved_config_path)
     db = Database(db_path)
     db.init_schema()
@@ -113,7 +119,7 @@ def create_app(*, start_poller=True, db_path="rmon.db", config_path=None) -> Fas
             result.append({
                 "device_id": d.device_id,
                 "name": d.name,
-                "ip": d.ip,
+                "ip": d.ip_address,
                 "location": d.location,
                 "icon": d.icon,
                 "status": latest.get("status", "OFFLINE"),
@@ -150,7 +156,7 @@ def create_app(*, start_poller=True, db_path="rmon.db", config_path=None) -> Fas
         scheduler.add_job(
             _poll_cycle,
             "interval",
-            seconds=config.poll_interval_seconds,
+            seconds=config.settings.polling_interval_seconds,
             args=[config, state, db],
             max_instances=1,
             coalesce=True,

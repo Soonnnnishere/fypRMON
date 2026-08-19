@@ -22,8 +22,10 @@ def test_devices_lists_config_devices(tmp_path):
     _, client = _client(tmp_path)
     devices = client.get("/devices", headers=_admin_headers(client)).json()
     ids = {d["device_id"] for d in devices}
-    assert "SW-01" in ids                    # from default app/devices.yaml
-    assert devices[0]["status"] in ("ONLINE", "OFFLINE")
+    assert {"RT-01", "SW-01"} <= ids         # from default app/devices.yaml
+    for d in devices:
+        assert d["ip"]
+        assert d["status"] in ("ONLINE", "OFFLINE")
 
 
 def test_telemetry_404_before_poll(tmp_path):

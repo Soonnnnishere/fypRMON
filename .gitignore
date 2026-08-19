@@ -20,3 +20,6 @@ backend/secrets/*
 !backend/secrets/.gitkeep
 *.p8
 push.json
+
+# Real device inventory (contains SNMP creds) — keep the example template
+backend/app/devices.yaml

@@ -4,12 +4,13 @@ from typing import Optional
 
 
 class _DeviceState:
-    __slots__ = ("latest", "history", "prev")
+    __slots__ = ("latest", "history", "prev", "fail_streak")
 
     def __init__(self):
         self.latest = None                 # last telemetry dict
         self.history = deque(maxlen=60)     # recent total_mbps samples
         self.prev = None                    # (in_octets, out_octets, ts) or None
+        self.fail_streak = 0                # consecutive ICMP-unreachable count
 
 
 class StateStore:
@@ -56,3 +57,9 @@ class StateStore:
     def set_prev(self, device_id, *, in_octets, out_octets, ts) -> None:
         with self._lock:
             self._dev(device_id).prev = (in_octets, out_octets, ts)
+
+    def note_reachability(self, device_id, reachable) -> int:
+        with self._lock:
+            st = self._dev(device_id)
+            st.fail_streak = 0 if reachable else st.fail_streak + 1
+            return st.fail_streak

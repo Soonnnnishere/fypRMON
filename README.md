@@ -9,7 +9,7 @@ of AWS EC2 Ubuntu hosts running `snmpd`.
 - Phase-2 upgrades (mandated before viva): [`PHASE2-TODO.md`](PHASE2-TODO.md)
 
 ## Status
-- ✅ **Backend (Phase 1)** — FastAPI API + real ICMP/SNMP poller + SQLite alert store. 39 tests.
+- ✅ **Backend (Phase 1)** — FastAPI API + real ICMP/SNMP poller + SQLite alert store. 63 tests passing, 1 skipped.
 - ✅ **iOS app (Phase 1)** — SwiftUI dashboard as a **Swift Playgrounds App** (`ios/RMONDashboard.swiftpm`). Dark glassmorphic Assets/Telemetry/Alerts + critical panel, Swift Charts, Mock/Live data toggle.
 
 ## iOS app (Swift Playgrounds)
@@ -45,9 +45,14 @@ uv pip install --python .venv/bin/python -r requirements.txt
 ```
 
 ### Configure devices
-Edit `backend/app/devices.yaml` — set each device's `ip` (EC2 public IP), `snmp_community`,
-and `if_index`. The default points at `127.0.0.1` (ping works; no local snmpd, so throughput
-reads 0.0 — that's expected).
+`backend/app/devices.yaml` is **git-ignored** (it holds real host IPs/creds). Copy the
+template and fill in your own EC2 public IPs:
+```bash
+cp backend/app/devices.example.yaml backend/app/devices.yaml
+```
+Edit `devices.yaml`, replacing `YOUR_ROUTER_EC2_PUBLIC_IP` / `YOUR_SWITCH_EC2_PUBLIC_IP`
+with the real EC2 public IPs of your `snmpd`-running Ubuntu hosts. See
+[Real device monitoring (SNMPv3)](#real-device-monitoring-snmpv3) below for the full schema.
 
 ### Run
 ```bash
@@ -70,6 +75,56 @@ Interactive API docs (great for the viva): http://localhost:8000/docs
 ```bash
 cd backend && ./.venv/bin/pytest -v
 ```
+
+### Real device monitoring (SNMPv3)
+Devices are polled over **SNMPv3 authPriv** (no more v1/v2c community strings). Each entry
+in `devices.yaml` looks like:
+```yaml
+devices:
+  - device_id: "RT-01"
+    name: "Virtual Core Router"
+    ip_address: "YOUR_ROUTER_EC2_PUBLIC_IP"
+    device_type: "router"
+    location: "AWS us-east-1"
+    icon: "router"
+    snmp:
+      version: "3"
+      username: "rmon_admin"
+      auth_protocol: "SHA"
+      auth_password: "fyp12345"
+      priv_protocol: "AES"
+      priv_password: "fyp12345"
+      security_level: "authPriv"
+      port: 161
+    interfaces:
+      - port_identifier: "eth0"
+        if_index: 2
+        max_capacity_mbps: 1000.0
+settings:
+  polling_interval_seconds: 1.0
+  icmp_timeout_seconds: 2.0
+  icmp_failure_threshold: 3
+  congestion_threshold_percent: 85.0
+```
+- **`snmp`** — SNMPv3 authPriv credentials for that device. The demo template ships user
+  `rmon_admin`, auth SHA / `fyp12345`, priv AES / `fyp12345` — this is **demo-grade only,
+  not production-safe**; use your own secret in any real deployment.
+- **`interfaces`** — one entry per monitored interface (`port_identifier` is the display
+  label, `if_index` the SNMP ifIndex, `max_capacity_mbps` the link's rated capacity used for
+  congestion math). The dashboard currently polls each device's first (primary) interface.
+- **`settings`** (top-level, shared across all devices):
+  - `polling_interval_seconds` — poller tick interval.
+  - `icmp_timeout_seconds` — per-ping timeout.
+  - `icmp_failure_threshold` — consecutive ICMP failures required before a device flips to
+    **OFFLINE** (debounced — a single dropped ping no longer flaps the status; the streak
+    resets on the next successful ping).
+  - `congestion_threshold_percent` — utilization threshold for the **Congestion** alert:
+    fired (severity `WARNING`) when `max(rx_mbps, tx_mbps) / max_capacity_mbps * 100` reaches
+    or exceeds this value (default 85%).
+
+**Network requirements:** the EC2 host must allow ICMP (ping) and UDP/161 (SNMP) inbound
+from wherever the backend runs — open both in the EC2 security group, and confirm `snmpd` is
+running and configured for the same SNMPv3 user/auth/priv settings as `devices.yaml`.
 
 ### Phase-2 seams already wired (swap in later, no rewrite)
 - `app/notifier.py` `send_push` — no-op now; APNs push later.
