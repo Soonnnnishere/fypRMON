@@ -1,6 +1,4 @@
 // swift-tools-version:5.9
-// Swift Playgrounds App project. Open this .swiftpm folder in Swift Playgrounds
-// (File > Open) on macOS, then press Run. Targets iOS 16+.
 import PackageDescription
 import AppleProductTypes
 
@@ -22,7 +20,7 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "AppModule",
-            path: "Sources/AppModule"
+            path: "."
         )
     ]
 )

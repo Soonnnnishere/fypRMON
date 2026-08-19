@@ -19,11 +19,12 @@ let package = Package(
     name: "RMONCore",
     platforms: [.macOS(.v13)],
     targets: [
-        // Exclude the app's @main entry: the .swiftpm keeps @main unconditional
-        // (so Playgrounds always has an entry point); a library target must not
-        // contain @main, so we compile every OTHER app source here.
+        // RMONCore symlinks to the .swiftpm ROOT (flat Playgrounds layout).
+        // Exclude the app's Package.swift (imports PackageDescription/
+        // AppleProductTypes, unavailable on macOS) and the @main entry file
+        // (a library target must not contain @main); compile all other sources.
         .target(name: "RMONCore", path: "Sources/RMONCore",
-                exclude: ["RMONDashboardApp.swift"]),
+                exclude: ["Package.swift", "RMONDashboardApp.swift"]),
         .executableTarget(name: "RMONChecks", dependencies: ["RMONCore"], path: "Checks"),
     ]
 )
