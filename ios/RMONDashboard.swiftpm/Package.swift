@@ -15,15 +15,8 @@ let package = Package(
             targets: ["AppModule"],
             displayVersion: "1.0",
             bundleVersion: "1",
-            appIcon: .placeholder(icon: .network),
-            accentColor: .presetColor(.cyan),
             supportedDeviceFamilies: [.pad, .phone],
-            supportedInterfaceOrientations: [
-                .portrait,
-                .landscapeRight,
-                .landscapeLeft,
-                .portraitUpsideDown(.when(deviceFamilies: [.pad]))
-            ]
+            supportedInterfaceOrientations: [.portrait, .landscapeRight, .landscapeLeft]
         )
     ],
     targets: [
