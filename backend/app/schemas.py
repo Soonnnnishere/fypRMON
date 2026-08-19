@@ -37,3 +37,19 @@ class Alert(BaseModel):
     severity_level: str
     timestamp: str
     acknowledgment_status: str
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str
+    role: str
+    username: str
+
+
+class DeviceTokenRequest(BaseModel):
+    token: str
