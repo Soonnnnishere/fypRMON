@@ -22,10 +22,12 @@ let package = Package(
     targets: [
         // RMONCore symlinks to the Xcode app's source folder
         // (ios/RMONDashboard/RMONDashboard). Exclude the @main entry file
-        // (a library target must not contain @main) and the asset catalog
-        // (not a Swift source); compile all other sources.
+        // (a library target must not contain @main), the asset catalog, and
+        // the entitlements plist (none are Swift source); compile all other
+        // sources — including AppDelegate.swift, which is #if canImport(UIKit)
+        // guarded and compiles to an empty file here.
         .target(name: "RMONCore", path: "Sources/RMONCore",
-                exclude: ["RMONDashboardApp.swift", "Assets.xcassets"]),
+                exclude: ["RMONDashboardApp.swift", "Assets.xcassets", "RMONDashboard.entitlements"]),
         .executableTarget(name: "RMONChecks", dependencies: ["RMONCore"], path: "Checks"),
     ]
 )

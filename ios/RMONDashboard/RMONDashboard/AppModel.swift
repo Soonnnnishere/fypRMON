@@ -1,6 +1,14 @@
 import Foundation
 import Combine
 
+/// Posted by `AppDelegate` (iOS only) once APNs hands back a device token,
+/// with the hex-encoded token in `userInfo["token"]`. Declared here (plain
+/// Foundation, no UIKit) so it compiles under the macOS `ios/typecheck`
+/// harness too, where `AppDelegate.swift` itself compiles out.
+extension Notification.Name {
+    static let apnsDeviceTokenReceived = Notification.Name("apnsDeviceTokenReceived")
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     enum Mode: String { case mock = "Mock", live = "Live" }
@@ -17,6 +25,11 @@ final class AppModel: ObservableObject {
 
     private var pollTask: Task<Void, Never>?
     private var seenCritical: Set<String> = []
+
+    /// Hex-encoded APNs device token, received via `.apnsDeviceTokenReceived`.
+    /// Mock mode never registers a device token with the backend.
+    private var pendingAPNsToken: String?
+    private var apnsRegistered = false
 
     private var source: DataSource {
         mode == .mock ? MockDataSource() : LiveDataSource(baseURL: APIConfig.baseURL, token: auth.token)
@@ -39,6 +52,39 @@ final class AppModel: ObservableObject {
     func start() {
         syncAuthForMode()
         restart()
+        observeAPNsToken()
+    }
+
+    /// Listens for the device token `AppDelegate` posts once APNs registration
+    /// completes. Actual registration with the backend happens lazily in
+    /// `refreshOnce()` (via `registerAPNsTokenIfNeeded`) once both a token is
+    /// known and the user is authenticated in Live mode — the token can
+    /// arrive before or after login, in either order.
+    private func observeAPNsToken() {
+        NotificationCenter.default.addObserver(forName: .apnsDeviceTokenReceived, object: nil, queue: .main) { [weak self] note in
+            guard let token = note.userInfo?["token"] as? String else { return }
+            Task { @MainActor in
+                self?.pendingAPNsToken = token
+                self?.apnsRegistered = false
+            }
+        }
+    }
+
+    /// Registers the pending APNs device token with the backend once we have
+    /// both a token and a Live-mode authenticated session. Mock mode is
+    /// skipped entirely — there is no backend to register with. Re-checked
+    /// every poll cycle (`refreshOnce`), so it self-heals across token
+    /// arrival / login ordering and retries silently on transient failures.
+    private func registerAPNsTokenIfNeeded() async {
+        guard mode == .live else { return }
+        guard auth.isAuthenticated else { apnsRegistered = false; return }
+        guard !apnsRegistered, let tok = pendingAPNsToken, let live = source as? LiveDataSource else { return }
+        do {
+            try await live.registerAPNsToken(tok)
+            apnsRegistered = true
+        } catch {
+            // Retry on the next poll cycle.
+        }
     }
 
     private func restart() {
@@ -53,6 +99,7 @@ final class AppModel: ObservableObject {
     }
 
     func refreshOnce() async {
+        await registerAPNsTokenIfNeeded()
         let src = source
         do {
             let devs = try await src.devices()
