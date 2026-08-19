@@ -14,3 +14,9 @@ xcuserdata/
 DerivedData/
 *.xcuserstate
 .build/
+
+# Phase 2 secrets (APNs .p8 key, JWT secret exports live in env, not files)
+backend/secrets/*
+!backend/secrets/.gitkeep
+*.p8
+push.json

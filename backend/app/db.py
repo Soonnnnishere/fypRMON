@@ -23,7 +23,8 @@ class Database:
                 status TEXT NOT NULL DEFAULT 'OPEN',
                 acknowledgment_status TEXT NOT NULL DEFAULT 'Unacknowledged',
                 created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                notified INTEGER NOT NULL DEFAULT 0
             );
             -- Phase-2 stub: RBAC users live here (JWT auth added later)
             CREATE TABLE IF NOT EXISTS system_users (
@@ -32,9 +33,19 @@ class Database:
                 password_hash TEXT,
                 role TEXT NOT NULL DEFAULT 'viewer'
             );
+            CREATE TABLE IF NOT EXISTS device_tokens (
+                token TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL
+            );
             """
         )
         self.conn.commit()
+        # migration: add alerts.notified if an older DB predates it
+        try:
+            self.conn.execute("ALTER TABLE alerts ADD COLUMN notified INTEGER NOT NULL DEFAULT 0")
+            self.conn.commit()
+        except sqlite3.OperationalError:
+            pass  # column already exists
 
     def upsert_alert(self, *, device_id, condition_key, fault_title,
                      fault_description, severity_level, now) -> str:
@@ -73,3 +84,48 @@ class Database:
             rows = self.conn.execute(
                 "SELECT * FROM alerts ORDER BY updated_at DESC").fetchall()
             return [dict(r) for r in rows]  # hours-window filtering added later with real timestamps
+
+    def get_user(self, username: str):
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT * FROM system_users WHERE username=?", (username,)).fetchone()
+            return dict(row) if row else None
+
+    def create_user(self, *, username: str, password_hash: str, role: str) -> None:
+        with self._lock:
+            self.conn.execute(
+                "INSERT OR IGNORE INTO system_users(user_id,username,password_hash,role)"
+                " VALUES(?,?,?,?)", (f"USR-{username}", username, password_hash, role))
+            self.conn.commit()
+
+    def seed_default_users(self, hasher) -> None:
+        with self._lock:
+            count = self.conn.execute("SELECT COUNT(*) FROM system_users").fetchone()[0]
+        if count:
+            return
+        self.create_user(username="admin", password_hash=hasher("admin123"), role="admin")
+        self.create_user(username="viewer", password_hash=hasher("viewer123"), role="viewer")
+
+    def add_device_token(self, token: str, now: str) -> None:
+        with self._lock:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO device_tokens(token,created_at) VALUES(?,?)",
+                (token, now))
+            self.conn.commit()
+
+    def list_device_tokens(self) -> list[str]:
+        with self._lock:
+            return [r[0] for r in self.conn.execute(
+                "SELECT token FROM device_tokens").fetchall()]
+
+    def unnotified_critical_alerts(self) -> list[dict]:
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT * FROM alerts WHERE severity_level='CRITICAL'"
+                " AND status='OPEN' AND notified=0").fetchall()
+            return [dict(r) for r in rows]
+
+    def mark_notified(self, alert_id: str) -> None:
+        with self._lock:
+            self.conn.execute("UPDATE alerts SET notified=1 WHERE alert_id=?", (alert_id,))
+            self.conn.commit()

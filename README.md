@@ -75,3 +75,63 @@ cd backend && ./.venv/bin/pytest -v
 - `app/notifier.py` `send_push` — no-op now; APNs push later.
 - `app/auth.py` `current_user` — pass-through now; JWT verify + RBAC later.
 - `system_users` SQLite table — created now; RBAC users later.
+
+## Phase 2 — Auth & APNs push
+
+### Login
+The backend seeds two default users on first run (`system_users` table). All data
+endpoints (`/devices`, `/telemetry/*`, `/alerts*`) now require a bearer token.
+
+| Username | Password | Role |
+|---|---|---|
+| `admin` | `admin123` | admin |
+| `viewer` | `viewer123` | viewer |
+
+**Change these before any production deployment.**
+
+```bash
+curl -s -X POST http://localhost:8000/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"admin123"}'
+# -> {"access_token": "...", "token_type": "bearer"}
+
+curl -s http://localhost:8000/devices -H "Authorization: Bearer <access_token>"
+```
+
+### `RMON_JWT_SECRET`
+JWTs are signed with `RMON_JWT_SECRET`. If unset, the backend falls back to an **insecure
+dev default** — this is fine for local development but **must** be set to a strong random
+value for production:
+```bash
+export RMON_JWT_SECRET="$(python3 -c 'import secrets;print(secrets.token_hex(32))')"
+```
+
+### APNs push notifications
+Env vars consumed by `app/notifier.py` (all optional — if `APNS_KEY_PATH` is unset, push is
+a no-op and nothing crashes):
+
+| Var | Purpose |
+|---|---|
+| `APNS_KEY_PATH` | Path to the APNs `.p8` auth key |
+| `APNS_KEY_ID` | Key ID from the Apple Developer portal |
+| `APNS_TEAM_ID` | Apple Developer Team ID |
+| `APNS_TOPIC` | APNs topic — the app's bundle id, `fyp.RMONDashboard` |
+| `APNS_ENV` | `sandbox` (default) or `production` |
+
+The `.p8` key belongs in `backend/secrets/` (git-ignored — only `backend/secrets/.gitkeep`
+is tracked). Full setup walkthrough, including the Xcode Push Notifications capability and
+Apple Developer portal steps:
+[`docs/plans/phase2-xcode-steps.md`](docs/plans/phase2-xcode-steps.md).
+
+**Simulator push UI test** (no real APNs needed — verifies the app renders the alert):
+```bash
+xcrun simctl push booted fyp.RMONDashboard push.json
+```
+where `push.json` (git-ignored) looks like:
+```json
+{ "aps": { "alert": { "title": "CRITICAL FAULT", "body": "Port 2 (ENI 2) Offline" }, "sound": "default" }, "alert_id": "ALT-9042", "device_id": "SW-03" }
+```
+
+**Physical device end-to-end** requires a paid Apple Developer account, the Push
+Notifications capability added in Xcode, and a real APNs `.p8` key — see
+[`docs/plans/phase2-xcode-steps.md`](docs/plans/phase2-xcode-steps.md) for the full checklist.

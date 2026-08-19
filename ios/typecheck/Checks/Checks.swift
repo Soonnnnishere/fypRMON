@@ -55,6 +55,18 @@ struct Checks {
             check(h.samples.count == 60, "mock history returns `window` samples")
         } catch { check(false, "mock threw: \(error)") }
 
+        // --- TokenResponse decodes snake_case (POST /auth/login response) ---
+        let tokJSON = """
+        {"access_token":"abc.def.ghi","token_type":"bearer","role":"admin","username":"soon"}
+        """.data(using: .utf8)!
+        do {
+            let tok = try Coders.decoder.decode(TokenResponse.self, from: tokJSON)
+            check(tok.accessToken == "abc.def.ghi", "token.accessToken maps access_token")
+            check(tok.tokenType == "bearer", "token.tokenType maps token_type")
+            check(tok.role == "admin", "token.role decodes")
+            check(tok.username == "soon", "token.username decodes")
+        } catch { check(false, "TokenResponse decode threw: \(error)") }
+
         if failures > 0 { print("\n\(failures) CHECK(S) FAILED"); exit(1) }
         print("\nALL CHECKS PASSED")
     }
