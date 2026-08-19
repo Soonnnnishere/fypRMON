@@ -22,10 +22,13 @@ struct CriticalAlertPanel: View {
                     Text(alert.faultDescription).font(.subheadline)
                         .foregroundStyle(.white.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
                     HStack {
-                        Button { Task { await app.acknowledge(alert) } } label: {
-                            Text("Acknowledge").frame(maxWidth: .infinity)
+                        // RBAC-gated: viewers can dismiss/ignore but not acknowledge.
+                        if app.canAcknowledge {
+                            Button { Task { await app.acknowledge(alert) } } label: {
+                                Text("Acknowledge").frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent).tint(Palette.cyan)
                         }
-                        .buttonStyle(.borderedProminent).tint(Palette.cyan)
                         Button { app.dismissCritical() } label: {
                             Text("Ignore").frame(maxWidth: .infinity)
                         }

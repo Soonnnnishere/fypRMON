@@ -5,7 +5,9 @@ import Combine
 final class AppModel: ObservableObject {
     enum Mode: String { case mock = "Mock", live = "Live" }
 
-    @Published var mode: Mode = .mock { didSet { restart() } }
+    let auth = AuthStore()
+
+    @Published var mode: Mode = .mock { didSet { syncAuthForMode(); restart() } }
     @Published var devices: [DeviceAsset] = []
     @Published var telemetry: [String: TelemetryData] = [:]
     @Published var history: [String: [Double]] = [:]
@@ -17,10 +19,27 @@ final class AppModel: ObservableObject {
     private var seenCritical: Set<String> = []
 
     private var source: DataSource {
-        mode == .mock ? MockDataSource() : LiveDataSource(baseURL: APIConfig.baseURL)
+        mode == .mock ? MockDataSource() : LiveDataSource(baseURL: APIConfig.baseURL, token: auth.token)
     }
 
-    func start() { restart() }
+    /// Mock mode auto-authenticates a fake local admin (bypassing the login
+    /// gate) so the demo runs fully offline with no backend. Live mode
+    /// requires a real login: switching to Live drops any fake mock session
+    /// so `RootTabView` shows `LoginView` until the user signs in.
+    private func syncAuthForMode() {
+        if mode == .mock {
+            auth.authenticateMockAdmin()
+        } else if auth.isMockSession {
+            auth.logout()
+        }
+    }
+
+    var canAcknowledge: Bool { auth.canAcknowledge }
+
+    func start() {
+        syncAuthForMode()
+        restart()
+    }
 
     private func restart() {
         pollTask?.cancel()

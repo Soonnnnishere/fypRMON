@@ -19,6 +19,7 @@ struct AlertsView: View {
 }
 
 struct AlertCard: View {
+    @EnvironmentObject var app: AppModel
     let alert: FaultAlert
     var body: some View {
         GlassCard {
@@ -38,6 +39,17 @@ struct AlertCard: View {
                     Text(alert.acknowledgmentStatus).font(.caption2).foregroundStyle(Palette.textDim)
                     Spacer()
                     Text(alert.timestamp, style: .time).font(.caption2).foregroundStyle(Palette.textDim)
+                }
+                // Acknowledge is RBAC-gated: only shown to admins, and only
+                // while the alert is still unacknowledged. Viewers never see it.
+                if !alert.isAcknowledged && app.canAcknowledge {
+                    Button {
+                        Task { await app.acknowledge(alert) }
+                    } label: {
+                        Text("Acknowledge").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent).tint(Palette.cyan)
+                    .padding(.top, 2)
                 }
             }
         }

@@ -8,6 +8,7 @@ struct RMONDashboardApp: App {
         WindowGroup {
             RootTabView()
                 .environmentObject(app)
+                .environmentObject(app.auth)
                 .task { app.start() }
         }
     }
