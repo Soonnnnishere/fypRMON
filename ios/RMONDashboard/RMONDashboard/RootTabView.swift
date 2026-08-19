@@ -40,9 +40,14 @@ struct RootTabView: View {
             Text((auth.role ?? "?").uppercased())
                 .font(.caption2.bold()).foregroundStyle(Palette.cyan)
             Spacer()
-            Button("Log Out") { auth.logout() }
-                .font(.caption2)
-                .buttonStyle(.bordered).tint(.gray)
+            // Mock has no real session to end and no way back to Mock from
+            // LoginView (the Mock/Live picker lives in AssetsView, which is
+            // gated behind isAuthenticated) — so Log Out is Live-only.
+            if app.mode == .live {
+                Button("Log Out") { auth.logout() }
+                    .font(.caption2)
+                    .buttonStyle(.bordered).tint(.gray)
+            }
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
