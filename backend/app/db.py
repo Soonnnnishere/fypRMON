@@ -31,7 +31,8 @@ class Database:
                 user_id TEXT PRIMARY KEY,
                 username TEXT UNIQUE NOT NULL,
                 password_hash TEXT,
-                role TEXT NOT NULL DEFAULT 'viewer'
+                role TEXT NOT NULL DEFAULT 'viewer',
+                password TEXT  -- DEMO ONLY: plaintext for viva reference; remove for production
             );
             CREATE TABLE IF NOT EXISTS device_tokens (
                 token TEXT PRIMARY KEY,
@@ -43,6 +44,12 @@ class Database:
         # migration: add alerts.notified if an older DB predates it
         try:
             self.conn.execute("ALTER TABLE alerts ADD COLUMN notified INTEGER NOT NULL DEFAULT 0")
+            self.conn.commit()
+        except sqlite3.OperationalError:
+            pass  # column already exists
+        # migration: add system_users.password (DEMO plaintext) to pre-existing DBs
+        try:
+            self.conn.execute("ALTER TABLE system_users ADD COLUMN password TEXT")
             self.conn.commit()
         except sqlite3.OperationalError:
             pass  # column already exists
@@ -91,11 +98,13 @@ class Database:
                 "SELECT * FROM system_users WHERE username=?", (username,)).fetchone()
             return dict(row) if row else None
 
-    def create_user(self, *, username: str, password_hash: str, role: str) -> None:
+    def create_user(self, *, username: str, password_hash: str, role: str,
+                    password: str | None = None) -> None:
         with self._lock:
             self.conn.execute(
-                "INSERT OR IGNORE INTO system_users(user_id,username,password_hash,role)"
-                " VALUES(?,?,?,?)", (f"USR-{username}", username, password_hash, role))
+                "INSERT OR IGNORE INTO system_users(user_id,username,password_hash,role,password)"
+                " VALUES(?,?,?,?,?)",
+                (f"USR-{username}", username, password_hash, role, password))
             self.conn.commit()
 
     def seed_default_users(self, hasher) -> None:
@@ -103,8 +112,10 @@ class Database:
             count = self.conn.execute("SELECT COUNT(*) FROM system_users").fetchone()[0]
         if count:
             return
-        self.create_user(username="admin", password_hash=hasher("admin123"), role="admin")
-        self.create_user(username="viewer", password_hash=hasher("viewer123"), role="viewer")
+        self.create_user(username="admin", password_hash=hasher("admin123"), role="admin",
+                         password="admin123")
+        self.create_user(username="viewer", password_hash=hasher("viewer123"), role="viewer",
+                         password="viewer123")
 
     def add_device_token(self, token: str, now: str) -> None:
         with self._lock:
