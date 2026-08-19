@@ -9,7 +9,7 @@ of AWS EC2 Ubuntu hosts running `snmpd`.
 - Phase-2 upgrades (mandated before viva): [`PHASE2-TODO.md`](PHASE2-TODO.md)
 
 ## Status
-- ✅ **Backend (Phase 1)** — FastAPI API + real ICMP/SNMP poller + SQLite alert store. 39 tests.
+- ✅ **Backend (Phase 1)** — FastAPI API + real ICMP/SNMP poller + SQLite alert store. 61 tests passing, 1 skipped.
 - ✅ **iOS app (Phase 1)** — SwiftUI dashboard as a **Swift Playgrounds App** (`ios/RMONDashboard.swiftpm`). Dark glassmorphic Assets/Telemetry/Alerts + critical panel, Swift Charts, Mock/Live data toggle.
 
 ## iOS app (Swift Playgrounds)

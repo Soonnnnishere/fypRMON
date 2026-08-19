@@ -29,6 +29,29 @@ def test_poll_interface_maps_fields(monkeypatch):
         assert k in r
     assert r["oper_status"] == "up"
 
+def test_poll_interface_oper_status_down(monkeypatch):
+    # _OIDS is polled in a fixed insertion order (in_octets, out_octets,
+    # in_pkts, out_pkts, oper_status), so the oper_status OID is always the
+    # last of the 5 calls per poll_interface invocation.
+    oid_order = list(snmpmod._OIDS)
+    assert oid_order[-1] == "oper_status"
+    calls = {"n": 0}
+    async def fake_getcmd(engine, user, target, ctx, objtype):
+        key = oid_order[calls["n"] % len(oid_order)]
+        calls["n"] += 1
+        value = 2 if key == "oper_status" else 0
+        return (None, None, 0, [(objtype, value)])
+    monkeypatch.setattr(snmpmod, "getCmd", fake_getcmd)
+    r = poll_interface("127.0.0.1", snmp=_cfg(), if_index=2, port=161)
+    assert r["oper_status"] == "down"
+
+def test_poll_interface_raises_on_snmp_error(monkeypatch):
+    async def fake_getcmd(engine, user, target, ctx, objtype):
+        return ("no response from host", None, 0, [])
+    monkeypatch.setattr(snmpmod, "getCmd", fake_getcmd)
+    with pytest.raises(RuntimeError):
+        poll_interface("127.0.0.1", snmp=_cfg(), if_index=2, port=161)
+
 HOST = os.environ.get("SNMP_TEST_HOST")
 @pytest.mark.skipif(not HOST, reason="set SNMP_TEST_HOST to run")
 def test_live_v3():
