@@ -24,3 +24,10 @@ def test_prev_counters_roundtrip():
     assert s.get_prev("SW-01") is None
     s.set_prev("SW-01", in_octets=100, out_octets=200, ts=1000.0)
     assert s.get_prev("SW-01") == (100, 200, 1000.0)
+
+def test_note_reachability_counts_consecutive_failures():
+    s = StateStore()
+    assert s.note_reachability("d", reachable=False) == 1
+    assert s.note_reachability("d", reachable=False) == 2
+    assert s.note_reachability("d", reachable=True) == 0
+    assert s.note_reachability("d", reachable=False) == 1
