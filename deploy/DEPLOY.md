@@ -77,7 +77,18 @@ bash deploy/gen-cert.sh <ELASTIC_IP> /opt/rmon/certs
 ```
 Note the printed **SHA-256 fingerprint** (optional, for cert pinning).
 
-## Step 6 — JWT secret + run as a service
+## Step 6 — Enable unprivileged ICMP (REQUIRED — poller runs as non-root)
+The backend runs as `ubuntu` (not root) and pings devices with `icmplib`
+(`privileged=False`), which uses ICMP **datagram** sockets. Those need the user's
+group inside `net.ipv4.ping_group_range`, which defaults to `1 0` (disabled) and
+**resets on every reboot**. Without this, devices show OFFLINE even though the box
+can `ping` them (the OS `ping` is setuid-root; the backend isn't). Make it persistent:
+```bash
+echo "net.ipv4.ping_group_range = 0 2147483647" | sudo tee /etc/sysctl.d/99-rmon-icmp.conf
+sudo sysctl --system      # apply now (also survives reboots via the file above)
+```
+
+## Step 7 — JWT secret + run as a service
 ```bash
 # strong secret (required off-localhost)
 echo "RMON_JWT_SECRET=$(python3 -c 'import secrets;print(secrets.token_hex(32))')" | sudo tee /etc/rmon.env
@@ -93,7 +104,7 @@ sudo systemctl status rmon-backend --no-pager
 journalctl -u rmon-backend -f     # live logs (Ctrl-C to stop)
 ```
 
-## Step 7 — Verify the backend over HTTPS
+## Step 8 — Verify the backend over HTTPS
 From your Mac:
 ```bash
 curl -k https://<ELASTIC_IP>:8443/health          # -k = accept self-signed → {"status":"ok"}
@@ -101,7 +112,7 @@ curl -k -X POST https://<ELASTIC_IP>:8443/auth/login \
      -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin123"}'
 ```
 
-## Step 8 — Point the iOS app at it (self-signed trust)
+## Step 9 — Point the iOS app at it (self-signed trust)
 Two edits in the Xcode app, then rebuild:
 
 **8a. Base URL** — `ios/RMONDashboard/RMONDashboard/APIClient.swift`, `APIConfig`:
@@ -143,9 +154,12 @@ ONLINE, served from EC2 over HTTPS.
 ## Troubleshooting
 - **`curl -k .../health` hangs** → backend SG isn't allowing 8443 from your IP, or the service
   isn't up (`sudo systemctl status rmon-backend`, `journalctl -u rmon-backend`).
-- **Devices show OFFLINE from EC2** → the *device* security groups aren't allowing UDP 161 /
-  ICMP from the backend; or `devices.yaml` uses public IPs the backend can't route to (use
-  private IPs if same VPC).
+- **Devices show OFFLINE from EC2** → most commonly the poller can't send ICMP: the backend
+  runs as non-root and needs `net.ipv4.ping_group_range` opened (Step 6) — it resets to the
+  locked-down default on every reboot, so a restarted edge node silently marks everything
+  OFFLINE even though the box can `ping` them. Also check the *device* security groups allow
+  UDP 161 / ICMP from the backend, and that `devices.yaml` uses **private** IPs (same VPC).
+  Diagnose on the box: `.venv/bin/python -c "from icmplib import ping; print(ping('<priv-ip>', privileged=False).is_alive)"` — a `SocketPermissionError` means Step 6 wasn't applied.
 - **iOS "cannot connect / TLS error"** → `backendHost` must exactly equal the IP in the cert's
   SAN (Step 5); confirm the delegate is actually wired into the session used for requests.
 - **401 on data endpoints** → expected until you log in; get a token via `/auth/login`.
@@ -154,5 +168,5 @@ ONLINE, served from EC2 over HTTPS.
 - Self-signed + app-side trust is encrypted but not CA-validated — fine for a demo, called out
   as a limitation. Production: a domain name + Let's Encrypt (Caddy) for a real cert, no ATS
   exception, no in-app trust override.
-- `RMON_JWT_SECRET` is now set (Step 6) — the public dev fallback is NOT used on EC2.
+- `RMON_JWT_SECRET` is now set (Step 7) — the public dev fallback is NOT used on EC2.
 - Remove the demo-only plaintext `password` column before any real deployment.
