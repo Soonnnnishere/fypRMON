@@ -70,7 +70,7 @@ struct LoginView: View {
         do {
             try await auth.login(username: username, password: password)
         } catch {
-            errorMessage = "Login failed — check credentials and that the backend is reachable."
+            errorMessage = "Login failed: \(error.localizedDescription)"
         }
     }
 }
