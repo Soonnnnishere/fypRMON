@@ -4,7 +4,7 @@ enum APIConfig {
     // Live mode points at the RMON Edge Server on EC2 over HTTPS. The backend
     // serves a self-signed cert, so requests go through `session` below, whose
     // delegate trusts that cert for `backendHost` (Mock mode stays offline).
-    static let backendHost = "15.134.217.248"
+    static let backendHost = "54.252.207.179"
     static let baseURL = URL(string: "https://\(backendHost):8443")!
 
     /// URLSession that accepts the edge server's self-signed certificate for
