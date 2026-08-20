@@ -7,7 +7,11 @@ from app.timeutil import iso_utc
 
 def tick(device, state, db, now, settings, *, ping=ping_host, snmp_poll=poll_interface):
     iface = device.primary_interface
-    reach = ping(device.ip_address, count=2, timeout=settings.icmp_timeout_seconds)
+    # count=1: icmplib waits a full `interval` (1s) BETWEEN pings, so count=2 cost
+    # ~1s/device and a 2-device cycle overran the 1s poll schedule (cycles got
+    # skipped -> irregular sampling -> telemetry blinked to 0). One ping is instant;
+    # icmp_failure_threshold=3 still guards against a single dropped ping.
+    reach = ping(device.ip_address, count=1, timeout=settings.icmp_timeout_seconds)
     packet_loss = reach["packet_loss"]
     fails = state.note_reachability(device.device_id, reach["reachable"])
     offline = fails >= settings.icmp_failure_threshold
