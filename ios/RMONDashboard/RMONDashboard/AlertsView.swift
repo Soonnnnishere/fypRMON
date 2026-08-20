@@ -10,8 +10,24 @@ struct AlertsView: View {
                     Text("Last 48 hours • \(app.alerts.count) events")
                         .font(.subheadline).foregroundStyle(Palette.textDim)
                 }
-                ForEach(app.alerts) { a in AlertCard(alert: a) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if app.alerts.isEmpty {
+                    VStack(spacing: 12) {
+                        Image(systemName: "checkmark.shield.fill")
+                            .font(.system(size: 46)).foregroundStyle(Palette.online)
+                        Text("No Active Alerts").font(.headline).foregroundStyle(.white)
+                        Text("All monitored devices are healthy.")
+                            .font(.subheadline).foregroundStyle(Palette.textDim)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 90)
+                } else {
+                    ForEach(app.alerts) { a in AlertCard(alert: a) }
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
         }
         .background(Palette.bg.ignoresSafeArea())
