@@ -160,6 +160,12 @@ ONLINE, served from EC2 over HTTPS.
   OFFLINE even though the box can `ping` them. Also check the *device* security groups allow
   UDP 161 / ICMP from the backend, and that `devices.yaml` uses **private** IPs (same VPC).
   Diagnose on the box: `.venv/bin/python -c "from icmplib import ping; print(ping('<priv-ip>', privileged=False).is_alive)"` — a `SocketPermissionError` means Step 6 wasn't applied.
+- **Throughput reads jump between 0 and ~3× under load** → you're polling faster than
+  the device `snmpd` refreshes its interface-counter cache (net-snmp caches ifTable/ifXTable
+  for ~3s; a poll only sees a new value every ~3s, so a 1s interval reads stale-then-jump).
+  Set `polling_interval_seconds` in `devices.yaml` to match the agent cache (**3.0** works
+  for stock net-snmp). The backend uses 64-bit HC counters (ifHCInOctets) so this is a cache
+  artifact, not counter wrap.
 - **iOS "cannot connect / TLS error"** → `backendHost` must exactly equal the IP in the cert's
   SAN (Step 5); confirm the delegate is actually wired into the session used for requests.
 - **401 on data endpoints** → expected until you log in; get a token via `/auth/login`.

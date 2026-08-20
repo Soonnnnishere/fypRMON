@@ -1,4 +1,5 @@
 import asyncio
+import threading
 
 from pysnmp.hlapi.asyncio import (
     getCmd, SnmpEngine, UsmUserData, UdpTransportTarget, ContextData,
@@ -10,21 +11,44 @@ from pysnmp.hlapi.asyncio import (
 _AUTH = {"SHA": usmHMACSHAAuthProtocol, "MD5": usmHMACMD5AuthProtocol}
 _PRIV = {"AES": usmAesCfb128Protocol, "DES": usmDESPrivProtocol}
 
+# 64-bit High-Capacity counters (IF-MIB ifXTable): the 32-bit ifTable octet
+# counters (1.3.6.1.2.1.2.2.1.10/.16) wrap every ~38s at 900 Mbps, and each wrap
+# makes curr < prev so octets_to_mbps() returns 0 -- the source of the jumpy
+# 0/spike telemetry under load. HC counters (Counter64) don't wrap in practice.
+# oper_status stays on the ifTable (it's a status enum, not a counter).
 _OIDS = {
-    "in_octets": "1.3.6.1.2.1.2.2.1.10",
-    "out_octets": "1.3.6.1.2.1.2.2.1.16",
-    "in_pkts": "1.3.6.1.2.1.2.2.1.11",
-    "out_pkts": "1.3.6.1.2.1.2.2.1.17",
-    "oper_status": "1.3.6.1.2.1.2.2.1.8",
+    "in_octets": "1.3.6.1.2.1.31.1.1.1.6",    # ifHCInOctets
+    "out_octets": "1.3.6.1.2.1.31.1.1.1.10",  # ifHCOutOctets
+    "in_pkts": "1.3.6.1.2.1.31.1.1.1.7",      # ifHCInUcastPkts
+    "out_pkts": "1.3.6.1.2.1.31.1.1.1.11",    # ifHCOutUcastPkts
+    "oper_status": "1.3.6.1.2.1.2.2.1.8",     # ifOperStatus
 }
 
-# NOTE: do NOT hoist this to a module-level shared engine. poll_interface
-# runs asyncio.run(_get(...)), which creates a brand-new event loop on every
-# call; a SnmpEngine instantiated once at import time binds its asyncio
-# transport/dispatcher to the first loop and then hangs on every subsequent
-# call (verified live: >120s hang, even on the first call in one run). A
-# fresh SnmpEngine() per call is required — the OID batching (one getCmd
-# call instead of five) is the actual efficiency win and is unaffected.
+# ONE persistent asyncio loop (daemon thread) + ONE SnmpEngine PER DEVICE,
+# reused across polls. History of why each piece matters:
+#  * asyncio.run() per call (the original) spun up a new event loop every poll;
+#    combined with uvicorn's loop it leaked and OOM-killed the process. Fix: one
+#    long-lived loop for all polls.
+#  * A single SHARED engine across devices leaks nothing but crosses the two
+#    SNMPv3 targets' cached engine-IDs/counter reads under 1s polling -> garbage
+#    deltas (alternating 3x/0). Fix: a dedicated engine per host (keyed by IP),
+#    created once and reused -- no leak (reused), no crossing (1 engine = 1
+#    target), no hang (same persistent loop).
+_loop = None
+_engines = {}
+_init_lock = threading.Lock()
+
+
+def _get_loop():
+    global _loop
+    if _loop is None:
+        with _init_lock:
+            if _loop is None:
+                loop = asyncio.new_event_loop()
+                threading.Thread(target=loop.run_forever, daemon=True,
+                                 name="snmp-loop").start()
+                _loop = loop
+    return _loop
 
 
 def build_user_data(snmp):
@@ -37,12 +61,19 @@ def build_user_data(snmp):
 
 
 async def _get(host, port, user_data, if_index):
+    # Runs on the persistent loop thread. One engine per host, created and
+    # reused on this single long-lived loop -- serialized here (each caller
+    # blocks on the future), so the dict access needs no extra lock.
+    engine = _engines.get(host)
+    if engine is None:
+        engine = SnmpEngine()
+        _engines[host] = engine
     keys = list(_OIDS.keys())
     objtypes = [
         ObjectType(ObjectIdentity(f"{_OIDS[key]}.{if_index}")) for key in keys
     ]
     errI, errS, errIdx, binds = await getCmd(
-        SnmpEngine(), user_data,
+        engine, user_data,
         UdpTransportTarget((host, port)), ContextData(),
         *objtypes)
     if errI or errS:
@@ -55,4 +86,7 @@ async def _get(host, port, user_data, if_index):
 
 
 def poll_interface(host, *, snmp, if_index, port=161) -> dict:
-    return asyncio.run(_get(host, port, build_user_data(snmp), if_index))
+    loop = _get_loop()
+    fut = asyncio.run_coroutine_threadsafe(
+        _get(host, port, build_user_data(snmp), if_index), loop)
+    return fut.result(timeout=10)
