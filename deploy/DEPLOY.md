@@ -151,6 +151,34 @@ ONLINE, served from EC2 over HTTPS.
 
 ---
 
+## Step 10 — Push notifications (APNs) — for TC04
+
+Critical alerts push to the iPhone via APNs (token-based `.p8` auth, `app/notifier.py`).
+**If APNs env is unset, `send_push` is a silent no-op** — so this must be configured.
+
+**Apple side (needs a *paid* Developer account):**
+1. developer.apple.com → **Keys** → create a key with **Apple Push Notifications service (APNs)**;
+   Environment = **Sandbox** (or Sandbox & Production), Team Scoped. Download `AuthKey_<KeyID>.p8`
+   (one-time). The 10-char Key ID is the filename.
+2. Xcode → target → **Signing & Capabilities → + Capability → Push Notifications** (creates the
+   `aps-environment=development` entitlement). A development build uses the APNs **sandbox** host.
+
+**Server side:**
+```bash
+scp AuthKey_<KeyID>.p8 ubuntu@<eip>:/opt/rmon/certs/     # *.p8 is gitignored — keep it secret
+sudo chmod 600 /opt/rmon/certs/AuthKey_<KeyID>.p8
+# append to /etc/rmon.env:
+#   APNS_KEY_PATH=/opt/rmon/certs/AuthKey_<KeyID>.p8
+#   APNS_KEY_ID=<KeyID>          # = filename's 10 chars
+#   APNS_TEAM_ID=<TeamID>        # Xcode DEVELOPMENT_TEAM / Membership team id
+#   APNS_TOPIC=<bundle id>       # e.g. fyp.RMONDashboard
+#   APNS_ENV=sandbox             # development entitlement -> sandbox APNs host
+sudo systemctl restart rmon-backend
+```
+The app registers its device token to `POST /apns/register` after login (Live mode); the poller
+then pushes each NEW critical alert once (deduped via `alerts.notified`). A quick delivery check:
+a direct POST to `https://api.sandbox.push.apple.com/3/device/<token>` returning **HTTP 200** = delivered.
+
 ## Troubleshooting
 - **`curl -k .../health` hangs** → backend SG isn't allowing 8443 from your IP, or the service
   isn't up (`sudo systemctl status rmon-backend`, `journalctl -u rmon-backend`).
