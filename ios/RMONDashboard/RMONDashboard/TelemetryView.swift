@@ -13,7 +13,7 @@ struct TelemetryView: View {
     private func iconName(_ icon: String) -> String {
         switch icon {
         case "router": return "wifi.router"
-        case "switch": return "square.split.bttm.left.filled"
+        case "switch": return "square.split.2x2.fill"
         default:       return "network"
         }
     }
