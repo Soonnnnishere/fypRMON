@@ -58,7 +58,7 @@ struct AssetCard: View {
     private var iconName: String {
         switch device.icon {
         case "router": return "wifi.router"
-        case "switch": return "square.split.bttm.left.filled"
+        case "switch": return "square.split.2x2.fill"
         default:       return "network"
         }
     }
